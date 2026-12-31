@@ -31,15 +31,21 @@ docs/                            # params-from-dtbo.md（参数提取记录）�
 2. `fastboot boot out/boot-fnos-test.img`（**只临时启动，不刷任何分区**；失败断电回 Android）
 3. telnet 172.16.42.1 进救援 shell，按主项目 `docs/validation.md` 的 G1 验证
 
-## 当前卡点与 CI 内置对策
+## 卡点根因的演进（以主项目 bring-up-log 第二十四~二十六节为准）
 
-bring-up 日志（2026-12-31 第二十三节）确认：主线 DTB 缺 `/__symbols__`，ABL 套 stock
-dtbo（entry27）时 172 个 fixup 全部失败。CI 已内置对策：
-
-- dtb 用 `DTC_FLAGS_sm8250-oppo-findx3 += -@` 编译（产出自带 `/__symbols__`）
-- 构建后校验 `/__symbols__` 存在，缺失即构建失败
-- 本地用 `tools/overlay-dryrun.sh <our.dtb> <stock-dtbo.img>` 枚举 entry27 引用而
-  我们 DTS 缺失的 label 清单，在 DTS 里补同名标签，直到缺失 = 0
+- ~~早期假设~~：ABL 套 stock dtbo 时主线 DTB `/__symbols__` 为空 → overlay fixup 失败。
+  **已被实测推翻**：v12-symbols（187 stub 符号、dryrun 187/187）上板后 init 仍未运行；
+  v12-stockkernel（原厂内核 + 原厂 DTB#9）也失败，且"卡 logo"与"闪 logo"表现不同
+  （cmdline 的 `reboot=panic_warm` 差异）→ 两个内核都起来了、死在同一处。
+- **修正后的根因**：唯一成功过的镜像 `p10_guarded_stock.img` 带有**完整 recovery_dtbo
+  （10,132,617 B）与完整 28-FDT dtb 段（14,168,714 B）**；v12 删掉了这两段、并把
+  initramfs 撑到 142.7 MiB。旧结论"ABL 忽略镜像内 recovery_dtbo"是错的。AVB 已排除
+  （解锁态不校验 recovery 分区哈希）。
+- **当前路线**：v13–v16 以 p10 镜像为模板逐字节继承 header/kernel/recovery_dtbo/28-DTB/
+  cmdline，**只替换 ramdisk**（每次只动一个变量）验证交付通道；通道恢复后在同一结构上
+  换入主线内核。
+- CI 的 `-@` 符号表措施保留：它不是本路阻断点，但属于正确卫生，后续主线 DTS 套
+  stock dtbo 的场景仍然需要。
 
 ## 风险红线（与主项目一致）
 
