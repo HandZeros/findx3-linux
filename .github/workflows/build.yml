@@ -63,12 +63,8 @@ jobs:
       - name: Build Image
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
 
-      - name: Build initramfs (busybox arm64)
-        run: |
-          curl -fsSL -o busybox https://busybox.net/downloads/binaries/1.35.0-aarch64-linux-musl
-          chmod +x busybox
-          export BUSYBOX="$PWD/busybox"
-          bash initramfs/build.sh
+      - name: Build initramfs (busybox arm64, vendored)
+        run: bash initramfs/build.sh
 
       - name: Assemble boot image (header v2, native mkbootimg.py)
         run: |
