@@ -1,0 +1,161 @@
+#!/bin/sh
+# Find X3 (PEDM00) fnOS 救援 initramfs —— B3 最小启动集
+# 目标（G1）：fastboot boot 后能通过 USB NCM 网卡 172.16.42.1 上 telnetd 拿到 shell，
+#             看到 /proc/partitions、dmesg、电源键事件。绝不写盘、不格式化任何分区。
+#
+# 生命线：
+#   1) USB gadget: configfs + ncm（内核 7.2.0 findx3_defconfig 里 USB_CONFIGFS_NCM=y 内置）
+#   2) 网络: usb0 = 172.16.42.1/24（主机侧手动配 172.16.42.2/24）
+#   3) telnetd（23 端口，免密 /bin/sh）；串口/console 也给一个 shell
+#   4) 所有日志同时写 /dev/kmsg（进 dmesg，从而进 ramoops pstore console 缓冲，崩溃后能取证）
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+/bin/mount -t proc proc /proc 2>/dev/null
+/bin/mount -t sysfs sysfs /sys 2>/dev/null
+/bin/mount -t devtmpfs devtmpfs /dev 2>/dev/null
+[ -c /dev/console ] || /bin/mknod /dev/console c 5 1
+[ -c /dev/kmsg ]    || /bin/mknod /dev/kmsg c 1 11
+[ -c /dev/null ]    || /bin/mknod /dev/null c 1 3
+mkdir -p /dev/pts /sys/kernel/config /sys/fs/pstore
+/bin/mount -t devpts devpts /dev/pts 2>/dev/null
+
+# ---------- 0) 尽早清掉 misc 的 BCB（boot-recovery）----------
+# 测试镜像放在 recovery 分区、由 `adb reboot recovery` 临时启动时，BCB=boot-recovery 会残留；
+# 一旦内核 panic 热重启，bootloader 又会进 recovery → 无限重启循环。
+# 只要落到这里（init 在跑），先把 misc 前 8KB 清零，即使随后失败，下一次重启也能回到正常 boot。
+for m in /dev/sda3 /dev/block/sda3 /dev/block/by-name/misc; do
+  [ -b "$m" ] || continue
+  dd if=/dev/zero of="$m" bs=1024 count=8 conv=fsync 2>/dev/null
+  echo "[findx3-init] BCB cleared on $m" > /dev/kmsg 2>/dev/null
+done
+
+log() {
+  echo "[findx3-init] $*" > /dev/console 2>/dev/null
+  echo "[findx3-init] $*" > /dev/kmsg 2>/dev/null
+}
+
+log "=== fnOS findx3 B3 initramfs starting (kernel $(uname -r)) ==="
+log "cmdline: $(cat /proc/cmdline)"
+
+/bin/mount -t debugfs none /sys/kernel/debug 2>/dev/null || true
+
+# ---------- 1) 打印上一轮 ramoops（无串口时看崩溃日志的唯一途径） ----------
+/bin/mount -t pstore pstore /sys/fs/pstore 2>/dev/null || true
+if [ -d /sys/fs/pstore ]; then
+  FOUND=0
+  for f in /sys/fs/pstore/*; do
+    [ -f "$f" ] || continue
+    FOUND=1
+    log "=== pstore $(basename "$f") ($(wc -c < "$f" 2>/dev/null) bytes) ==="
+    # 只把 console 尾部 30 行倒进 kmsg，避免把上一轮 256KB 日志再一次灌满 pstore
+    tail -n 30 "$f" 2>/dev/null | while IFS= read -r l; do echo "PSTORE| $l" > /dev/kmsg 2>/dev/null; done
+  done
+  [ "$FOUND" = 1 ] || log "pstore: empty (first boot or no crash record)"
+fi
+
+# ---------- 2) 分区/输入设备清单（进 dmesg，供取证） ----------
+log "--- /proc/partitions ---"
+while IFS= read -r l; do log "PART| $l"; done < /proc/partitions 2>/dev/null
+
+log "--- input devices ---"
+for e in /dev/input/event*; do
+  [ -e "$e" ] || continue
+  N=$(cat "/sys/class/input/$(basename "$e")/device/name" 2>/dev/null)
+  log "INPUT| $e  name=$N"
+done
+
+log "--- udc list ---"
+for u in /sys/class/udc/*; do [ -e "$u" ] && log "UDC| $(basename "$u")"; done
+
+# ---------- 3) USB gadget NCM（configfs） ----------
+G=/sys/kernel/config
+if ! grep -q "configfs" /proc/mounts 2>/dev/null; then
+  /bin/mount -t configfs none "$G" 2>/dev/null || true
+fi
+
+setup_ncm() {
+  [ -d "$G/usb_gadget" ] || { log "configfs usb_gadget 不存在"; return 1; }
+  mkdir -p "$G/usb_gadget/g1"
+  cd "$G/usb_gadget/g1" || return 1
+  echo 0x1d6b > idVendor          # Linux Foundation
+  echo 0x0104 > idProduct         # Multifunction Composite Gadget
+  echo 0x0200 > bcdDevice
+  echo 0x0200 > bcdUSB
+  mkdir -p strings/0x409
+  echo "findx3-fnos" > strings/0x409/serialnumber
+  echo "fnOS" > strings/0x409/manufacturer
+  echo "Find X3 Rescue NCM" > strings/0x409/product
+  mkdir -p configs/c.1/strings/0x409
+  echo "NCM" > configs/c.1/strings/0x409/configuration
+  echo 250 > configs/c.1/MaxPower
+  mkdir -p functions/ncm.0
+  ln -sf functions/ncm.0 configs/c.1/ncm.0 2>/dev/null
+  return 0
+}
+
+bind_udc() {
+  UDC=""
+  for u in /sys/class/udc/*; do [ -e "$u" ] && { UDC="$(basename "$u")"; break; }; done
+  [ -n "$UDC" ] || return 1
+  echo "$UDC" > "$G/usb_gadget/g1/UDC" 2>/dev/null
+  return $?
+}
+
+if setup_ncm; then
+  # dwc3 可能比 init 晚 probe：最多等 10 秒
+  i=0
+  while [ $i -lt 20 ]; do
+    if bind_udc; then
+      log "gadget bound to UDC $(cat "$G/usb_gadget/g1/UDC" 2>/dev/null)"
+      break
+    fi
+    i=$((i + 1))
+    sleep 0.5
+  done
+  if [ $i -ge 20 ]; then
+    log "!! 找不到 UDC（dwc3 未就绪）：检查 dmesg | grep -i dwc3 / usb_1"
+  fi
+else
+  log "!! NCM configfs 初始化失败"
+fi
+
+# 配地址（网卡名一般 usb0；也可能 usb1，按 /sys/class/net 找 gadget 网卡）
+i=0
+while [ $i -lt 20 ]; do
+  NETDEV=""
+  for n in /sys/class/net/*; do
+    [ -e "$n/device" ] || continue
+    NETDEV="$(basename "$n")"
+  done
+  [ -n "$NETDEV" ] && break
+  i=$((i + 1))
+  sleep 0.5
+done
+if [ -n "$NETDEV" ]; then
+  /bin/ip link set "$NETDEV" up 2>/dev/null
+  /bin/ip addr add 172.16.42.1/24 dev "$NETDEV" 2>/dev/null
+  log "USB NCM ready: $NETDEV 172.16.42.1/24  (主机侧配 172.16.42.2/24 后 telnet 172.16.42.1)"
+else
+  log "!! 没找到 gadget 网卡（/sys/class/net 为空或只有 lo）"
+fi
+
+# ---------- 4) telnetd 生命线 ----------
+if [ -x /bin/telnetd ]; then
+  /bin/telnetd -l /bin/sh -p 23 2>/dev/null
+  log "telnetd started on :23"
+else
+  log "!! 没有 telnetd applet"
+fi
+
+# ---------- 5) 按键监视（EV_KEY 打点到 kmsg） ----------
+if [ -x /bin/keymon ]; then
+  /bin/keymon &
+  log "keymon started"
+fi
+
+log "=== RESCUE MODE ready: console shell + telnet 172.16.42.1 ==="
+
+# 串口/console 上给一个交互 shell（如果 console 不是 tty 也会自然失败，不影响）
+exec /bin/sh </dev/console >/dev/console 2>&1

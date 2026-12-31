@@ -1,0 +1,4 @@
+# 统一 LF（initramfs/init 等脚本对 CR 敏感）
+* text=auto eol=lf
+*.img binary
+*.deb binary

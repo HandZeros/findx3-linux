@@ -1,0 +1,88 @@
+name: build-findx3
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+env:
+  KERNEL_REPO: omnipha/linux-qualcomm-sm8250
+  KERNEL_PIN: 5d069c442e8724d8987a2207741a25f22f7c60df
+  KERNEL_DIR: /home/runner/kernel-linux
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu flex bison bc \
+            libssl-dev libelf-dev cpio device-tree-compiler dwarves python3 curl
+
+      - name: Clone pinned kernel (omnipha 7.3.9, pmOS sm8250 continuation)
+        run: |
+          git clone --filter=blob:none "${{ env.KERNEL_REPO }}.git" "${{ env.KERNEL_DIR }}"
+          cd "${{ env.KERNEL_DIR }}"
+          git fetch --depth=1 origin "${{ env.KERNEL_PIN }}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Apply Find X3 dts + defconfig (+ -@ symbols for ABL overlay)
+        run: |
+          KD="${{ env.KERNEL_DIR }}"
+          cp device/sm8250-oppo-findx3.dts "$KD/arch/arm64/boot/dts/qcom/"
+          QM="$KD/arch/arm64/boot/dts/qcom/Makefile"
+          grep -q sm8250-oppo-findx3 "$QM" || {
+            printf '\ndtb-$(CONFIG_ARCH_QCOM) += sm8250-oppo-findx3.dtb\n' >> "$QM"
+            # 关键：带 /__symbols__ 编译，让 ABL 的 stock dtbo overlay fixup 可解析
+            printf 'DTC_FLAGS_sm8250-oppo-findx3 += -@\n' >> "$QM"
+          }
+          cp kernel-configs/findx3_defconfig "$KD/arch/arm64/configs/"
+
+      - name: Configure
+        run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- findx3_defconfig
+
+      - name: Build dtb
+        run: |
+          make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 qcom/sm8250-oppo-findx3.dtb
+          mkdir -p out
+          cp "${{ env.KERNEL_DIR }}/arch/arm64/boot/dts/qcom/sm8250-oppo-findx3.dtb" out/
+
+      - name: Verify /__symbols__ present in dtb
+        run: |
+          if ! dtc -I dtb -O dts out/sm8250-oppo-findx3.dtb | grep -q '__symbols__'; then
+            echo "::error::dtb 缺少 /__symbols__，ABL overlay fixup 将全部失败"
+            exit 1
+          fi
+
+      - name: Build Image
+        run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
+
+      - name: Build initramfs (busybox arm64)
+        run: |
+          curl -fsSL -o busybox https://busybox.net/downloads/binaries/1.35.0-aarch64-linux-musl
+          chmod +x busybox
+          export BUSYBOX="$PWD/busybox"
+          bash initramfs/build.sh
+
+      - name: Assemble boot image (header v2, native mkbootimg.py)
+        run: |
+          export KERNEL_DIR="${{ env.KERNEL_DIR }}"
+          bash boot/build_boot.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: findx3-build-${{ github.run_number }}
+          path: |
+            out/boot-fnos-test.img
+            out/boot-fnos-test.img.sha256
+            out/sm8250-oppo-findx3.dtb
+            out/initramfs.cpio.gz
+            ${{ env.KERNEL_DIR }}/arch/arm64/boot/Image
+          if-no-files-found: error

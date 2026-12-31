@@ -1,0 +1,34 @@
+#!/bin/sh
+# 监视所有 /dev/input/event*，把 EV_KEY 事件打到 /dev/kmsg（进 dmesg / pstore）。
+# 用途：G1 里验证电源键 / 音量键。每个 input_event 在 64 位上是 24 字节：
+#   u64 timeval(16) + u16 type + u16 code + s32 value
+# 输出示例： KEYMON| /dev/input/event2 EV_KEY code=0x0074(POWER) value=0x1
+
+keyname() {
+  case "$1" in
+    0074) echo "POWER" ;;
+    0072) echo "VOLUMEUP" ;;
+    0073) echo "VOLUMEDOWN" ;;
+    *) echo "?" ;;
+  esac
+}
+
+for e in /dev/input/event*; do
+  [ -r "$e" ] || continue
+  N=$(cat "/sys/class/input/$(basename "$e")/device/name" 2>/dev/null)
+  [ -n "$N" ] || N="?"
+  echo "KEYMON| start $e ($N)" > /dev/kmsg 2>/dev/null
+  (
+    while :; do
+      b=$(dd if="$e" bs=24 count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
+      [ ${#b} -eq 48 ] || continue
+      t=$(echo "$b" | cut -c33-36)
+      c=$(echo "$b" | cut -c37-40)
+      v=$(echo "$b" | cut -c41-48)
+      if [ "$t" = "0001" ]; then
+        echo "KEYMON| $e ($N) EV_KEY code=0x$c($(keyname $c)) value=0x$v" > /dev/kmsg 2>/dev/null
+      fi
+    done
+  ) &
+done
+wait
