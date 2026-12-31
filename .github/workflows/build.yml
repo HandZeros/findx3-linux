@@ -27,7 +27,7 @@ jobs:
 
       - name: Clone pinned kernel (omnipha 7.3.9, pmOS sm8250 continuation)
         run: |
-          git clone --filter=blob:none "${{ env.KERNEL_REPO }}.git" "${{ env.KERNEL_DIR }}"
+          git clone --filter=blob:none "https://github.com/${{ env.KERNEL_REPO }}.git" "${{ env.KERNEL_DIR }}"
           cd "${{ env.KERNEL_DIR }}"
           git fetch --depth=1 origin "${{ env.KERNEL_PIN }}"
           git checkout --detach FETCH_HEAD
