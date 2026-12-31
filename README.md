@@ -47,6 +47,33 @@ docs/                            # params-from-dtbo.md（参数提取记录）�
 - CI 的 `-@` 符号表措施保留：它不是本路阻断点，但属于正确卫生，后续主线 DTS 套
   stock dtbo 的场景仍然需要。
 
+## 里程碑（2027-01-01 00:00 更新）
+
+**主线内核已在真机完整跑通**（主项目 bring-up-log 第二十八/二十九节）：
+
+- v17：主线 7.2.0 内核 + **原厂 4.19 DTB** → 死。证明主线内核必须配主线 DTB。
+- **v18：主线 7.2.0 内核 + 自研主线 DTB + v16 initramfs + 原厂 recovery_dtbo → 完整跑通**：
+  COM5 ACM shell、UFS 全枚举（sda1..sda11）、8GB 内存正确、RNDIS 172.16.42.1 在线、
+  ABL 选中自研 DTB（dtb_idx=0）。DTB 修正参数取自本仓库 `docs/params-from-dtbo.md`。
+- **v19（当前基准）**：修复 ramoops 重复注册（-EEXIST），pstore 可用，8 核在线、
+  cpufreq 工作、gadget acm+rndis 正常、devtmpfs 在（misc 可写）。复位 13s 出 RNDIS+ACM。
+- v17→v18 的唯一差别就是 DTB；overlay stub 符号注入路线确认有效。
+
+### 遗留问题（优先级序，来自主项目盘点）
+
+1. 显示 -110：S6E3HC3 面板驱动未写（最大工作量项）
+2. remoteproc 固件缺失：adsp/cdsp/slpi .mbn 需从原厂 vendor 分区提取
+3. wlan/bt 节点缺失：芯片待确认后补 DTS
+4. simple-framebuffer -ENOMEM：cont_splash 保留属性需按原厂核对
+5. PMIC/SPMI -5：只影响 PMIC 型号识别，供电正常
+6. cpufreq-dt -17：备用驱动注册冲突，qcom-cpufreq-hw 实际工作
+
+### CI 的下一阶段角色
+
+- **modules.tar.gz 已加入产物**（rootfs 写入 /lib/modules 用）
+- 主项目进入 rootfs 阶段（B8：userdata 拆 fnos_root + fnos_vol）后，若试用 7.3.9 基线，
+  本仓库的 Image/dtb/modules 三件套可直接组装进 p10 模板镜像
+
 ## 风险红线（与主项目一致）
 
 - 前三阶段绝不 `fastboot flash` 任何分区，只 `fastboot boot`

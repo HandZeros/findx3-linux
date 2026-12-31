@@ -63,6 +63,14 @@ jobs:
       - name: Build Image
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
 
+      - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
+        run: |
+          KD="${{ env.KERNEL_DIR }}"
+          make -C "$KD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" modules
+          make -C "$KD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- INSTALL_MOD_PATH="$PWD/out/modules" modules_install
+          ( cd out/modules && tar czf ../modules.tar.gz . )
+          ls -lh out/modules.tar.gz
+
       - name: Build initramfs (busybox arm64, vendored)
         run: bash initramfs/build.sh
 
@@ -80,5 +88,6 @@ jobs:
             out/boot-fnos-test.img.sha256
             out/sm8250-oppo-findx3.dtb
             out/initramfs.cpio.gz
+            out/modules.tar.gz
             ${{ env.KERNEL_DIR }}/arch/arm64/boot/Image
           if-no-files-found: error
