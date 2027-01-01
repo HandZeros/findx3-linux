@@ -102,10 +102,12 @@ jobs:
           # 用补丁独有字符串常量确认新驱动确实链入了 vmlinux。
           strings "$KD/vmlinux" | grep -q "bad touch report: " || { echo "::error::s3908 v43 驱动未链入 vmlinux"; exit 1; }
           for c in CONFIG_POWER_SEQUENCING=y CONFIG_POWER_SEQUENCING_QCOM_WCN=y \
+                   CONFIG_PCI_PWRCTRL=y CONFIG_PCI_PWRCTRL_PWRSEQ=y \
                    CONFIG_QRTR=y CONFIG_QRTR_MHI=y CONFIG_MHI_BUS=y CONFIG_ATH11K_PCI=y; do
             grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效"; exit 1; }
           done
           test -f "$KD/drivers/power/sequencing/pwrseq-qcom-wcn.o" || { echo "::error::pwrseq-qcom-wcn 未编译"; exit 1; }
+          test -f "$KD/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.o" || { echo "::error::pci-pwrctrl-pwrseq 未内建（QCA6390 无法上电）"; exit 1; }
           echo "panel + display + evdev + touch (v43) + wifi pwrseq built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
