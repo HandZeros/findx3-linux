@@ -37,3 +37,23 @@
   `grep -q '(len - 1) % sizeof(\*point)' "$KD/drivers/input/touchscreen/synaptics_s3908.c"` 且
   `nm "$KD/vmlinux" | grep -q 'syna_i2c_driver'`。
 - 修复后重跑约 18~20 分钟即可出 `findx3-build-NN`；本机 `fetch_v39.py` 仍指向 `53135885062`，隔壁新 run 出来后需把 `RUN_ID` 更新或由隔壁直接装配共用路径。
+
+## 21:12 同步更新（v42 坐标偏移修复）
+- 本机实机侧 §60 对 18421 帧 / 23337 点逐字节统计，定位 v39/v41 坐标标定失败根因：`struct tcm_report_point` 把
+  `{idx:4, class:4, x:12, y:12}` 放在每点偏移 2，实际固件从偏移 0 开始。已推送隔壁 `7599860`
+  （`docs/v42-coordinate-root-cause.md` + 改为 `u8 idx_class / __le16 x / __le16 y / z / width_x / width_y / tx / rx / pad[2]`）。
+- 隔壁同步时发现 CI #17（`53142943777`，head `7599860`）的 step 13 仍检查已删除的 `u8 tail;`，
+  已在 clone 阶段取消 #17，并把 `.github/workflows/build.yml` 与 `scripts/inject-touch.sh` 锚点更新为
+  `u8 idx_class;` + `le16_to_cpu(point->x) & 0xfff`，推送 `252c7964` 触发 CI #18（`53143234105`）。
+- 本机 `fetch_v42.py` 已同步 `HEAD=252c7964` 并跳过 cancelled run。
+- 下一步：#18 成功后由隔壁离线装配 `findx3-v42-touch-axes.img`（沿用 `v38.dtb` 187/187 fixup 与 v39 ramdisk），
+  本机做 SHA256 复核后直刷 `/dev/sde26`，按新驱动打印的 x/y 一次定准 `touchscreen-size-x/y` 与 swap/invert（DTB 热修）。
+
+## 21:32 结果同步（v42 就绪）
+- CI #18（`53143234105`）19m09s 全绿，Image `156afbd0…`；隔壁已离线装配
+  `C:\FindX3_Backup\k73\v35-display\findx3-v42-touch-axes.img`（85,786,624 B，
+  sha256 `ddfa1dd462579d6d845b25b45e0e6f53da43f5d3f06e6112e36540498d77062a`），
+  见 `docs/v42-touch-candidate.md`。header `os_version@44` 对齐 v39，除 kernel 段与 hash 外逐字节同 v39。
+- 本机 `fetch_v42.py` 已补相同 header 对齐，双方独立装配一致；`docs/TODO.md` P0 #1 与 `docs/bringup-log.md` §62 已更新。
+- 待本机直刷 `/dev/sde26` 验 `/dev/input/event0`、Weston 无 `outside expected range` 与两轴全范围变化，
+  再按原始坐标一次定准 `touchscreen-size-x/y` / swap / invert（DTB 热修）；失败回退 v39。
