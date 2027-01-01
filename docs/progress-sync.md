@@ -168,7 +168,19 @@
   后续启用只需改 `=y`（Kconfig 依赖 `V4L_MEM2MEM_DRIVERS`/`VIDEO_DEV`/`QCOM_SMEM`/`IOMMU_API`
   均已满足），并准备 `/lib/firmware/postmarketos/venus.mbn`（DTS 已设 `firmware-name`；
   7.3.9 `sm8250_res` 默认名为 `qcom/vpu-1.0/venus.mbn`）。
-- **P0 #2/#3 显示候选改名 v49**：隔壁 v48 已占用于 OTG，我方两份显示侧最小补丁
+- **P0 #2/#3 显示候选（不占用 vNN 编号）**：隔壁 v48/v49 已用于 OTG，我方两份显示侧最小补丁
   （禁用 cmd-mode 58ms idle power collapse + `dsi_fifo_status()` 限频打印原始值）改称
-  `v49 display-candidate`，完整补丁与 CI 注入脚本草案见 `docs/v49-display-candidate.md`，
-  未触发 CI，待 v48 实机验证后按需启用。
+  `display-idle-candidate`，完整补丁与 CI 注入脚本草案见 `docs/display-idle-candidate.md`，
+  未触发 CI，待 OTG 后续验证收尾后按需启用。
+
+## 01:08 OTG 角色切换打通（v48→v49）与离线复核
+- 隔壁 §68：v48 仅 `dr_mode="otg"` + `role-switch-default-mode="peripheral"` 触发
+  `dwc3 a600000.usb: Configuration mismatch. dr_mode forced to gadget`（KC 7.3.9 需要显式
+  `usb-role-switch;` 布尔属性）；v49 补上后 `findx3-v49-otg.img`（`be0351d6…`）刷入校验通过，
+  默认 `role=device` 保住 gadget/RNDIS SSH，经 Wi-Fi SSH 写 `host` 后 `xhci-hcd.0.auto`
+  注册 usb1/usb2 双总线，写回 `device` 后 usb0 恢复；新增 `/usr/local/bin/findx3-usb-role.sh`。
+- 离线复核：`v49.dtb` 相对 `v48.dtb` 仅给 `/soc@0/usb@a6f8800/usb@a600000` 增加
+  `usb-role-switch` 空属性；节点/符号 1239/195 不变，overlay dry-run **187/187 fixup、缺失 0**；
+  `findx3-v49-otg.img` 87,097,344 B、sha256 `be0351d66356ef5e2192cdaa9edd561b62c21b564b4a4dc18c2c1f9c6d3fea34`、
+  `os_version@44=0x10` 与基底一致。
+- 待实测：host 模式 VBUS 供电（Type-C/PD 未启用，需插 U 盘/键鼠验证后决定是否做 v50）。
