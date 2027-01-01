@@ -46,3 +46,24 @@ ABL 会对主 DTB 套原厂 dtbo entry27；直接换 CI #7 的 DTB 会缺 175 �
 2. 刷写：优先用隔壁已验证的 fnOS SSH 直刷 recovery 通道 `flash_from_fnos.py <img> [reboot]`（`/dev/sde26`，约 11.5s + 校验 4s）；或临时 `fastboot boot`
 3. 验证：`dmesg | grep -i -E 's6e3hc3|msm_drm|dsi'` 看 panel probe；`ls -l /dev/dri/card0`；检查触摸设备节点
 4. 首刷风险：面板驱动仍是骨架（120Hz 单时序 + 原厂 0x9E PPS），可能黑屏/花屏；如失败按 dmesg 调 `panel-samsung-s6e3hc3.c`，不影响 rootfs 与 v34 回退
+
+## 上板结果（2027-01-01 17:04–17:50，隔壁 FindX3-fnOS §47/§48）
+
+v35 已于 17:04 由隔壁刷入验证，并衍生出两个修正版，**屏幕已点亮**：
+
+| 版本 | 改动 | 结果 |
+|---|---|---|
+| v35 `dd7545ec…` | 本镜像（CI #7 Image + 合并 DTB + v34 initramfs） | `/dev/dri` 不存在；`msm-mdss ... probe failed with error -22`，前一行 `Couldn't find UBWC config data for this platform!` |
+| v36 `c2e1ebe9…` | 内嵌 DTBO entry27 root compatible 14 字节等长替换 `qcom,kona-mtp\0` → `qcom,sm8250\0\0\0` | UBWC 查表通过；`/dev/dri/card0`、`fb0: msmdrmfb`、`card0-DSI-1 = connected/1440x3216/enabled`、panel `samsung,s6e3hc3`，但写 `/dev/fb0` 测试条仍全黑 |
+| v37 `fbe187fe…` | 内嵌 DTB `panel@0/reset-gpios` flag 1 字节 `GPIO_ACTIVE_LOW(1)` → `GPIO_ACTIVE_HIGH(0)` | `gpio75: out high` 释放复位，面板初始化与 PPS 无报错，**用户确认屏幕点亮** |
+
+### 两个真根因（已固化进源码）
+
+1. **UBWC root compatible 被 DTBO entry27 覆盖**：内核 `qcom_ubwc_config_get_data()` 按 root machine compatible 查表，SM8250 需 `qcom,sm8250`。ABL 套用 DTBO entry27 时把 root compatible 覆盖为 `qcom,kona-mtp` 等 → `-EINVAL` → MDSS probe -22。v36 等长补丁修正了内嵌 DTBO。
+2. **面板复位极性**：原厂复位序列 `<1 10>,<0 5>,<1 10>` 是物理电平（高→低复位→高释放），驱动按 gpiod 逻辑值翻转，因此 DTS 必须标 `GPIO_ACTIVE_HIGH`。此前 `GPIO_ACTIVE_LOW` 使 `gpio75` 停在 `out low` 一直按住复位。已修正 `device/sm8250-oppo-findx3.dts` 第 656 行；`tools/merge_display_dtb.py` 也强制校正为 `GPIO_ACTIVE_HIGH(0)`。
+
+### 当前遗留
+
+- 触控未起：内核有 `CONFIG_INPUT_TOUCHSCREEN=y`、`CONFIG_TOUCHSCREEN_S6SY761=m`，但 `/sys/bus/i2c/devices/` 为空，DTS 尚无触控节点。线索：Samsung S6SY791 @0x48 或 Synaptics S3908 @0x4B（随批次），IRQ=GPIO39、RST=GPIO38。
+- 开机默认 `fb0/blank=4`（POWERDOWN）、背光 409，需 unblank + 拉高 `ae94000.dsi.0/brightness` 到 2047 + `chvt 1`；可考虑做成开机自愈服务。
+- `DSI PLL(0) lock failed` 早期一次告警；remoteproc slpi/cdsp/adsp 仍 offline（cdsp.mbn -22）。

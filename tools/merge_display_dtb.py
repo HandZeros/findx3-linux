@@ -242,6 +242,15 @@ def main():
     # 重建路径索引（新节点已加入树）
     A = {n.path(): n for n in base_root.walk()}
 
+    # v37 上板验证：原厂复位序列 <1 10>,<0 5>,<1 10> 为物理电平，
+    # 驱动按 gpiod 逻辑值翻转，故 reset-gpios 必须标 GPIO_ACTIVE_HIGH(0)，
+    # 否则 gpio75 停在 out low 一直按住复位（面板黑屏、DCS/PPS 全部落空）。
+    rg = A[PANEL].cells("reset-gpios")
+    if not rg or len(rg) < 3:
+        raise SystemExit("panel@0 reset-gpios 缺失")
+    if rg[2] != 0:
+        A[PANEL].props["reset-gpios"] = struct.pack(">3I", rg[0], rg[1], 0)
+
     # 7) /__symbols__ 追加不冲突的真实显示符号
     syms = A["/__symbols__"].props
     added = []
@@ -259,6 +268,7 @@ def main():
     check = {n.path(): n for n in check_root.walk()}
     assert len(check) == len(A), (len(check), len(A))
     assert check[PANEL].string("compatible") == "samsung,s6e3hc3"
+    assert check[PANEL].cells("reset-gpios")[2] == 0  # GPIO_ACTIVE_HIGH
     assert check[PANEL].cells("vddio-supply") == [base_new_ph[LDO14]]
     assert check[PANEL].cells("vout-supply") == [base_new_ph[LDO2]]
     assert check[PANEL].cells("vdd-supply") == [base_new_ph[LDO11]]
