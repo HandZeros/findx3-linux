@@ -148,3 +148,27 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
   `ath11k_pci 0000:01:00.0 wlp1s0: renamed from wlan0`；无 QCA6390 相关 deferred probe。
 - `nmcli -t -f DEVICE,TYPE,STATE device`：`wlp1s0:wifi:disconnected`、`p2p-dev-wlp1s0:wifi-p2p:disconnected`。
 - `nmcli device wifi list ifname wlp1s0` 扫到 `H&W_2.4G`（signal 89）、`H&W`（signal 75）及隐藏 SSID。
+
+## v47：蓝牙打通（BT/HCIUART/QCA/HIDP/LE 内建 + BDADDR 自动配置）
+
+- **内核**：`findx3_defconfig` 将 `CONFIG_BT` / `BT_HCIUART` / `BT_HCIUART_QCA` /
+  `BT_HIDP` / `BT_LE` 由 `=m` 改为 `=y`（CI 只换 Image 不打包模块，原先从未加载）。
+  CI 断言修正为 `drivers/bluetooth/hci_ldisc.o` 与 `hci_qca.o`（KC 7.3.9 直接编译在
+  `drivers/bluetooth/` 下，无 `hci_uart/` 子目录），run `53165770381` 成功。
+- **DTB**：沿用实机验证的 `v46.dtb`（187/187 fixup、195 符号），无需改动；主线
+  `hci_qca.c` 对 `qcom,qca6390-bt` 走 `devm_pwrseq_get("bluetooth")`，正好复用
+  v46 中由 `qca6390-pmu` 独占的 tlmm21。
+- **镜像**：`findx3-v47-bt.img` sha256 `64dfec144bc279ddf0344e0aee1f17c46562b555308cb334ad32f33117fc750e`，
+  经 SSH 刷 `/dev/sde26` 回读校验通过。
+- **用户态**：apt 安装 `bluez`（5.66-1+deb12u3），移走 rootfs 中旧版
+  `bluetooth.ko.zst` / `hci_uart.ko.zst` 避免 `duplicate symbol __hci_cmd_send`。
+- **关键坑**：固件加载成功后 `hci0` 仍是 `Unconfigured controller`，
+  `btmgmt config` 报 `missing options: public-address`（F.21 线刷包 `bluetooth.img`
+  与 `persist.img` 为通用镜像，无本机唯一 BDADDR），BlueZ 因此拒绝接管。
+  安装 `/usr/local/bin/findx3-bt-addr.sh` + `findx3-bt-addr.service`，从设备 Wi-Fi MAC
+  `00:03:7f:12:a3:a3` 派生本地管理地址 `02:03:7F:12:A3:A3`，开机执行
+  `btmgmt --index 0 public-addr` → `power on` → 重启 `bluetooth.service`。
+- **实测**：重启后 `bluetoothctl show` 显示 `Controller 02:03:7F:12:A3:A3 (public)`、
+  `Powered: yes`、`hci0` 为主控制器；`bluetoothctl scan on` 扫到 12 台设备（含
+  `DESKTOP-LVUFF4E`、midea 等）；`dmesg` 加载 `qca/htbtfw20.tlv` + `qca/htnv20.bin`，
+  `QCA setup on UART is completed`。Wi-Fi 同步自动连接，双 SSH 通道（usb0 + wlp1s0）可用。
