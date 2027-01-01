@@ -11,6 +11,8 @@ env:
   KERNEL_REPO: omnipha/linux-qualcomm-sm8250
   KERNEL_PIN: 5d069c442e8724d8987a2207741a25f22f7c60df
   KERNEL_DIR: /home/runner/kernel-linux
+  # v39+ 只换 Image + DTB，modules.tar.gz 沿用 v38；设为 0 可恢复模块打包
+  SKIP_MODULES: '1'
 
 jobs:
   build:
@@ -93,10 +95,13 @@ jobs:
             grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效"; exit 1; }
           done
           grep -q 'u8 tail;' "$KD/drivers/input/touchscreen/synaptics_s3908.c" || { echo "::error::s3908 12-byte point 补丁未生效"; exit 1; }
-          nm "$KD/vmlinux" | grep -q " tcm_handle_touch_report$" || { echo "::error::s3908 报告解析未链入 vmlinux"; exit 1; }
+          # tcm_handle_touch_report 是 static，可能被内联而不出现在符号表；
+          # 用补丁独有字符串常量确认新驱动确实链入了 vmlinux。
+          strings "$KD/vmlinux" | grep -q "bad touch report: " || { echo "::error::s3908 12-byte point 驱动未链入 vmlinux"; exit 1; }
           echo "panel driver + msm display stack + evdev + touch drivers (12-byte point) built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
+        if: env.SKIP_MODULES != '1'
         run: |
           KD="${{ env.KERNEL_DIR }}"
           make -C "$KD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" modules
