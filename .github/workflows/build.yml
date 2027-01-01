@@ -112,7 +112,8 @@ jobs:
                    CONFIG_BT_HIDP=y CONFIG_BT_LE=y; do
             grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效（蓝牙栈需要内建）"; exit 1; }
           done
-          test -f "$KD/drivers/bluetooth/hci_uart.o" || { echo "::error::hci_uart 未内建"; exit 1; }
+          test -f "$KD/drivers/bluetooth/hci_ldisc.o" || { echo "::error::hci_uart 未内建"; exit 1; }
+          test -f "$KD/drivers/bluetooth/hci_qca.o" || { echo "::error::hci_qca 未内建"; exit 1; }
           echo "panel + display + evdev + touch (v43) + wifi pwrseq + bluetooth built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
