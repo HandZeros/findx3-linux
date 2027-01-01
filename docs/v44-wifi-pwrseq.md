@@ -197,3 +197,25 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
 - **命名说明**：本 v49 是实机 USB OTG 版，与隔壁 `docs/v49-display-candidate.md`
   的显示侧候选补丁编号独立；实机 v47/v48/v49 镜像为 `os_version@44=0` 版，
   功能实测正常（隔壁工具已修复该 header 漂移，后续镜像以对齐版为基底）。
+
+## v50：显示 idle_pc 修复生效 + Venus 内建（固件待补）
+
+- CI `53172686392`（head `3717681`）全绿：`scripts/inject-display.sh` 将
+  `drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c` 中 `dpu_enc->idle_pc_supported`
+  固定为 `false`（禁用 S6E3HC3 cmd-mode 58ms idle power collapse，P0 #3 根因），
+  `CONFIG_VIDEO_QCOM_VENUS=y`（KC 7.3.9 目标文件为 `venus/core.o`，不是 `venus-core.o`）。
+- `findx3-v50-venus-display.img` `f60c5342e2e42556b300123b7f28beb5a19955a1d7546a829ee3938df8e32210`
+  = `Image-v50` `db8f7590…` + `v49.dtb` `9f40b0a8…`，经 SSH 刷 `/dev/sde26` 校验通过。
+- **显示侧已生效**：启动后 `bl_power=0`、`brightness=2047`，启动 3 分钟内
+  `dsi_err_worker` 计数 **0**（v49 同期为 7 次 / 约 8.7s 一次），Wi-Fi/蓝牙/USB OTG
+  默认 `device` 全部保持正常。
+- **Venus 固件待补**：`qcom-venus aa00000.video-codec` probe 到
+  `Direct firmware load for postmarketos/venus.mbn failed with error -2`（0.59s 时
+  rootfs 未就绪），手工 unbind/bind 后固件可读但 `qcom_mdt_load` 返回 `-22`
+  （`fail to load video firmware`）；试过 `qcom/vpu/` 下 6 个 SM8250 候选 ELF 均相同。
+  DTS 保留内存 `/reserved-memory/memory@8e800000` 为 `0x500000`（5MB），
+  `vpu20_p4.mbn` ELF span `0x4ff020`（≈5MB），MBN/PAS hash 校验未通过。
+  本机原厂 `vendor`/`system` 分区已被 fnOS 替换，需后续获取原厂 MBN 格式 `venus.mbn`
+  或适配 `qcom_mdt_load` 的固件格式；`/lib/firmware/postmarketos/venus.mbn` 已软链至
+  `../qcom/vpu/vpu20_p4.mbn` 备用。`sync_state() pending due to aa00000.video-codec`
+  会阻止 suspend，桌面常亮场景无影响。
