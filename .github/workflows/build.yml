@@ -52,6 +52,9 @@ jobs:
       - name: Inject Find X3 Synaptics S3908 report-config fix
         run: bash scripts/inject-touch.sh "${{ env.KERNEL_DIR }}"
 
+      - name: Inject Find X3 display idle_pc fix (v50)
+        run: bash scripts/inject-display.sh "${{ env.KERNEL_DIR }}"
+
       - name: Configure
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- findx3_defconfig
 
@@ -114,7 +117,10 @@ jobs:
           done
           test -f "$KD/drivers/bluetooth/hci_ldisc.o" || { echo "::error::hci_uart 未内建"; exit 1; }
           test -f "$KD/drivers/bluetooth/hci_qca.o" || { echo "::error::hci_qca 未内建"; exit 1; }
-          echo "panel + display + evdev + touch (v43) + wifi pwrseq + bluetooth built into Image OK"
+          grep -q '^CONFIG_VIDEO_QCOM_VENUS=y$' "$KD/.config" || { echo "::error::Venus 转码驱动未内建"; exit 1; }
+          test -f "$KD/drivers/media/platform/qcom/venus/venus-core.o" || { echo "::error::venus-core 未内建"; exit 1; }
+          grep -q 'dpu_enc->idle_pc_supported = false;' "$KD/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c" || { echo "::error::显示 idle_pc 补丁未生效"; exit 1; }
+          echo "panel + display(idle_pc off) + evdev + touch (v43) + wifi pwrseq + bluetooth + venus built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         if: env.SKIP_MODULES != '1'
