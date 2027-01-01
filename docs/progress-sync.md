@@ -226,3 +226,14 @@
 - 内核 `mdt_loader.c:84` 把 `fw_name` 末 3 字符替换为 `b%02d`，因此 `venus.mdt` 需以
   `postmarketos/venus.mbn` 名放置，配合 `venus.b00..b10,b19`；ELF 程序头 20 段与各分段
   `p_filesz` 已逐一核对吻合。隔壁协作简报 §12 给出上板步骤。
+
+## 02:40 P1 #1 Issue #5 写回补丁审计（离线，无需重编内核）
+- 逐项对照 omnipha 7.3.9 pin `5d069c44…`：
+  `fs/jbd2/checkpoint.c` 按 `nr_to_scan` 精确扣减 + `JBD2_SHRINK_BUSY_SKIP` **已含**；
+  `drivers/ufs/core/ufshcd.c:1320` `__set_current_state(TASK_UNINTERRUPTIBLE)` **已含**；
+  `drivers/md/md-llbitmap.c:1107` `llbitmap_suspend_timeout()` 超时分支仍缺 `wake_up(&pctl->wait)`。
+- 第三项对我方当前镜像**无运行时影响**：`findx3_defconfig` 为 `CONFIG_BLK_DEV_MD=m`，
+  CI `SKIP_MODULES=1` 不产出/不加载 `md-mod.ko`，`md-llbitmap` 代码路径不存在。
+- 已备好幂等注入草案 `scripts/inject-writeback.sh`（未接 CI）与完整审计
+  `docs/writeback-issue5-audit.md`；建议隔壁 TODO P1 #1 标记「2/3 已含、1/3 不适用」，
+  勿为该项单独触发 ~17 分钟 CI。
