@@ -110,3 +110,20 @@
   header os_version@44 对齐 v39；`fetch_v44.py` 同步为先合并再装配。仍**未刷写**，
   待隔壁实机侧刷 `/dev/sde26` 验 `lspci` 出现 `17cb:1101` 与 `wlan0`；失败回退 v43
   （`8d069962…6d50`）。
+
+## 00:20 隔壁进展同步 + P0 #2/#3 源码级根因（2027-01-02）
+- 隔壁 §66（23:45–23:58）已打通 **QCA6390 Wi-Fi**：v45 修 `smpf2` RPMh 资源缺失（改 `vddpmu-supply=&vreg_s6a_0p95`），
+  v46 删 `uart6/bluetooth/enable-gpios` 解 tlmm21 与 `qca6390-pmu` 冲突；`findx3-v46-wifi.img`（`c70e82ed…`）
+  实测 `lspci 17cb:1101`、`ath11k_pci` 加载 `amss.bin`、`wlp1s0` 扫到 `H&W_2.4G`/`H&W`。
+  源码提交 `113f124` + `4e2c068`。
+- 远端 HEAD `7e9b125` 为 v47（Bluetooth 内建 `BT/BT_HCIUART/BT_HCIUART_QCA/BT_QCA/BT_HIDP/BT_LE`）；
+  CI #24（`53163670545`）构建中。已核对 omnipha `drivers/bluetooth/Makefile` 与 CI 校验自洽，
+  `fetch_v47.py` 沿用 `v46.dtb` + `findx3-v46-wifi.img` 基底，无锚点风险。
+- **P0 #2/#3 新根因（离线源码分析，详见隔壁 `docs/collab-from-findx3-linux.md`）**：
+  `dpu_encoder.c` `IDLE_TIMEOUT = 58ms` + SM8250 `idle_pc_supported=true`，
+  静止 58ms 无新帧即 `ENTER_IDLE` → cmd-mode `_dpu_encoder_resource_disable()` → 关 DSI/背光
+  `bl_power=1`，是偶发黑屏的直接机制；`dpu_encoder_resource_control:904 invalid parameters`
+  为 `dpu_encoder_off_work()` 在 `crtc==NULL` 时的 benign 竞态；`dsi_err_worker status=4`
+  是 `REG_DSI_FIFO_STATUS` 非零但非 MDP underflow，典型为 CMD_DMA_FIFO watermark 位
+  `0x100/0x200`。v48 候选：禁用 cmd-mode `idle_pc_supported` + `dsi_fifo_status()` 限频打印原始值。
+- K40 V3.2.0 Issue #5 三项写回修复经逐文件比对确认 7.3.9 已内置，无需移植；已提醒隔壁更新 TODO。
