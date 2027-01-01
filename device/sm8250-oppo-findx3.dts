@@ -258,26 +258,60 @@
 		regulator-always-on;
 	};
 
-	/* TODO(findx3): Find X3 为 QCA6391（Wi-Fi 6 + BT）。kebab 的使能 GPIO(tlmm 20)/供电组合是占位，
-	 * 需按下行 dts 的 wlan 使能脚（如 wlan-gpio / wl_en）与 pinctrl 重新填。 */
-	qca639x: qca639x {
-		compatible = "qcom,qca6390";
-		#power-domain-cells = <0>;
-        
+	/* QCA6390 Wi-Fi/BT PMU：供电轨与 GPIO 按 ColorOS F.21 原厂 boot.img DTB
+	 * /soc/qcom,cnss-qca6390@b0000000 解析（wlan-en=tlmm20, bt-en=tlmm21,
+	 * vdd-wlan-aon=pm8150-s6, dig=pm8009-s2, io=pm8150-s4, rfa1=pm8150-s5,
+	 * rfa2=pm8150a-s8），pwrseq 结构参考 sm8250-xiaomi-alioth.dts。 */
+	qca6390_pmu: qca6390-pmu {
+		compatible = "qcom,qca6390-pmu";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_en_active>, <&wlan_en_active>;
+
+		vddio-supply = <&vreg_s4a_1p8>;
 		vddaon-supply = <&vreg_s6a_0p95>;
 		vddpmu-supply = <&vreg_s2f_0p95>;
-		vddrfa1-supply = <&vreg_s2f_0p95>;
-		vddrfa2-supply = <&vreg_s8c_1p3>;
-		vddrfa3-supply = <&vreg_s5a_1p9>;
-		vddpcie1-supply = <&vreg_s8c_1p3>;
-		vddpcie2-supply = <&vreg_s5a_1p9>;
-		vddio-supply = <&vreg_s4a_1p8>;
+		vddrfa0p95-supply = <&vreg_s6a_0p95>;
+		vddrfa1p3-supply = <&vreg_s8c_1p3>;
+		vddrfa1p9-supply = <&vreg_s5a_1p9>;
+		vddpcie1p3-supply = <&vreg_s8c_1p3>;
+		vddpcie1p9-supply = <&vreg_s5a_1p9>;
 
-		pinctrl-names = "default", "sleep";
-		pinctrl-0 = <&wlan_en_active>;
-		pinctrl-1 = <&wlan_en_sleep>;
+		wlan-enable-gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
+		bt-enable-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
 
-		wlan-en-gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
+		regulators {
+			vreg_pmu_rfa_cmn: ldo0 {
+				regulator-name = "vreg_pmu_rfa_cmn";
+			};
+			vreg_pmu_aon_0p59: ldo1 {
+				regulator-name = "vreg_pmu_aon_0p59";
+			};
+			vreg_pmu_wlcx_0p8: ldo2 {
+				regulator-name = "vreg_pmu_wlcx_0p8";
+			};
+			vreg_pmu_wlmx_0p85: ldo3 {
+				regulator-name = "vreg_pmu_wlmx_0p85";
+			};
+			vreg_pmu_btcmx_0p85: ldo4 {
+				regulator-name = "vreg_pmu_btcmx_0p85";
+			};
+			vreg_pmu_rfa_0p8: ldo5 {
+				regulator-name = "vreg_pmu_rfa_0p8";
+			};
+			vreg_pmu_rfa_1p2: ldo6 {
+				regulator-name = "vreg_pmu_rfa_1p2";
+			};
+			vreg_pmu_rfa_1p7: ldo7 {
+				regulator-name = "vreg_pmu_rfa_1p7";
+			};
+			vreg_pmu_pcie_0p9: ldo8 {
+				regulator-name = "vreg_pmu_pcie_0p9";
+			};
+			vreg_pmu_pcie_1p8: ldo9 {
+				regulator-name = "vreg_pmu_pcie_1p8";
+			};
+		};
 	};
 
 	/* TODO(findx3): 容量/电压为 kebab 占位（Find X3 标称 4500mAh/双电芯?），B6 按实际电量计校准 */
@@ -696,7 +730,25 @@
 	vdda-phy-supply = <&vreg_l5a_0p88>;
 	vdda-pll-supply = <&vreg_l9a_1p2>;
 	status = "okay";
-	power-domains = <&qca639x>;
+};
+
+/* QCA6390 ath11k PCI 端点：pci-pwrctrl-pwrseq 通过 vddaon-supply 匹配
+ * qcom,qca6390-pmu 的 "wlan" target，拉高 tlmm20 并按时序上电 */
+&pcieport0 {
+	wifi@0 {
+		compatible = "pci17cb,1101";
+		reg = <0x10000 0x0 0x0 0x0 0x0>;
+
+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+		vddaon-supply = <&vreg_pmu_aon_0p59>;
+		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
+		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
+		vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
+		vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
+	};
 };
 
 &pcie1 {
@@ -829,13 +881,14 @@
 		bias-pull-down;
 	};
 
+	/* 原厂 cnss_wlan_en_active: gpio20, drive 16, output-high, bias-pull-up */
 	wlan_en_active: wlan-default-state {
 		wlan-en {
 			pins = "gpio20";
 			function = "gpio";
 
 			drive-strength = <16>;
-			output-low;
+			output-high;
 			bias-pull-up;
 		};
 	};
@@ -916,7 +969,7 @@
 	};
 };
 
-/* TODO(findx3): 蓝牙（QCA6391，UART6 + bt_en GPIO 待核对） */
+/* QCA6390 蓝牙（UART6 + bt_en tlmm21，与 qca6390-pmu 共用上电时序） */
 &uart6 {
 	status = "okay";
 
@@ -926,7 +979,12 @@
 		pinctrl-0 = <&bt_en_active>;
 		pinctrl-1 = <&bt_en_sleep>;
 
-		power-domains = <&qca639x>;
+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+		vddaon-supply = <&vreg_pmu_aon_0p59>;
+		vddbtcmx-supply = <&vreg_pmu_btcmx_0p85>;
+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
 		enable-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
 	};
 };

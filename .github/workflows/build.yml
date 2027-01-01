@@ -75,7 +75,9 @@ jobs:
           grep -q 'reset-gpios' out/findx3.dts.decompiled || { echo "::error::panel reset-gpios 缺失"; exit 1; }
           grep -q 'samsung,s6sy761' out/findx3.dts.decompiled || { echo "::error::s6sy761 触控节点缺失"; exit 1; }
           grep -q 'syna,s3908' out/findx3.dts.decompiled || { echo "::error::s3908 触控节点缺失"; exit 1; }
-          echo "panel + touch nodes OK"
+          grep -q 'qcom,qca6390-pmu' out/findx3.dts.decompiled || { echo "::error::qca6390-pmu 节点缺失"; exit 1; }
+          grep -q 'pci17cb,1101' out/findx3.dts.decompiled || { echo "::error::QCA6390 wifi@0 pwrseq consumer 缺失"; exit 1; }
+          echo "panel + touch + wifi pwrseq nodes OK"
 
       - name: Build Image
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
@@ -99,7 +101,12 @@ jobs:
           # tcm_handle_touch_report 是 static，可能被内联而不出现在符号表；
           # 用补丁独有字符串常量确认新驱动确实链入了 vmlinux。
           strings "$KD/vmlinux" | grep -q "bad touch report: " || { echo "::error::s3908 v43 驱动未链入 vmlinux"; exit 1; }
-          echo "panel driver + msm display stack + evdev + touch drivers (v43 16-bit panel coords) built into Image OK"
+          for c in CONFIG_POWER_SEQUENCING=y CONFIG_POWER_SEQUENCING_QCOM_WCN=y \
+                   CONFIG_QRTR=y CONFIG_QRTR_MHI=y CONFIG_MHI_BUS=y CONFIG_ATH11K_PCI=y; do
+            grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效"; exit 1; }
+          done
+          test -f "$KD/drivers/power/sequencing/pwrseq-qcom-wcn.o" || { echo "::error::pwrseq-qcom-wcn 未编译"; exit 1; }
+          echo "panel + display + evdev + touch (v43) + wifi pwrseq built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         if: env.SKIP_MODULES != '1'
