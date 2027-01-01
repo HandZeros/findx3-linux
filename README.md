@@ -74,7 +74,7 @@ sha `121cca25…`；SSH 100s 开、Web ~4min 开、triminitd 2m38s，与 7.2.2 �
 
 | 内核 | 状态 |
 |---|---|
-| **omnipha 7.3.9（现役，v34）** | fnOS 运行其上（v34：7.3.9 Image + v22 DTB(187 stub) + v34 initramfs） |
+| **omnipha 7.3.9（现役，v43）** | fnOS 运行其上（v43：CI #21 Image + v38 DTB(187 stub) + v39 initramfs），显示与触摸已打通 |
 | K40 7.2.2-alioth（上一代，保底） | v22~v32 时 fnOS 运行其上；modules 留在 rootfs 可回退 |
 | 自研 7.2.0-fnos-findx3 | 曾完整验证（v18/v19/v21），已退役 |
 
@@ -83,11 +83,27 @@ sha `121cca25…`；SSH 100s 开、Web ~4min 开、triminitd 2m38s，与 7.2.2 �
 1. remoteproc slpi/cdsp/adsp 全 offline（k40-cdsp 载 `postmarketos/cdsp.mbn` 报 -22，待查：
    7.2.2 靠 v21 initramfs 「只读挂 sde4 + 符号链接进 /lib/firmware/postmarketos」拉起三核，
    v34 init 只做 sde 隐藏、没有挂 modem 分区这一步；另注意 k40-scsi-rescan 会把 sde 扫回）
-2. 屏幕/触摸：等 CI build #7 的 **Image（DRM_MSM=y 内建 + S6E3HC3 面板驱动）** 配
-   **带显示节点的 187-stub DTB**。DTS 已就绪：本仓库 `device/sm8250-oppo-findx3.dts`
-   = 主项目现版 839 行 dts + B4 显示改动（diff 仅显示 7 处），按 v22 DTB 同一方式（`-@`）重编即可；
-   rootfs 的 `/usr/lib/modules/7.3.9-*` 需同步换成 build #7 的 modules.tar.gz（内核配置已变）
-3. fnOS 侧 K40 残留服务清理（exim4/libvirtd/winbind/zramswap 等，与 7.2.2 相同）
+2. ~~屏幕/触摸~~ **已于 v43 打通**（见下方里程碑）；当前仅余 `dsi_err_worker: status=4` 周期告警与
+   背光 `bl_power=1` 偶发黑屏（已由 `findx3-backlight-watch.timer` 兜底），不影响使用
+3. Wi-Fi（QCA6390 / ath11k）待回移 `drivers/power/sequencing/` + `qcom,qca6390-pmu` DTS（主项目 §58）
+4. fnOS 侧 K40 残留服务清理（exim4/libvirtd/winbind/zramswap 等，与 7.2.2 相同）
+
+## 🏁 里程碑（2027-01-01 22:55）：显示与触摸全部打通（v43）
+
+主项目 §63~§64：v43 上板后 **触摸正式可用**，引导式五点标定 5/5 全部命中、最大误差 36px（1440×3216 上约 1%）。
+`C:/FindX3_Backup/k73/v35-display/findx3-v43-touch-16bit.img`（85,786,624 B，
+sha256 `8d06996217ee663718928fc0bc868ba6c91b5ff8b930fb8b5bd94bfa03db6d50`）= CI #21（`752dda3`）Image
++ v39 ramdisk/recovery_dtbo/cmdline + `v38.dtb`（187/187 fixup），已刷 `/dev/sde26`。
+
+触控驱动 `kernel/touch/synaptics_s3908.c` 的关键演进（事实来源见 `docs/v38-report-hex.md`、
+`docs/v42-coordinate-root-cause.md`、`docs/v43-coordinate-16bit.md`）：
+- `CONFIG_INPUT_EVDEV=y`（绕开 `evdev.ko.zst` 的 BTF -22）
+- 实机 18421 帧抓包：报告 `1 + 12×N`，每点 `idx_class / __le16 x / __le16 y / z / width_x / width_y / tx / rx / pad[2]`，
+  偏移 0 起（v42 修正了 2 字节偏移）
+- **v43 根因**：固件面板坐标为显示坐标的 4 倍（`5760×12864`），v42 的 `& 0xfff` 截断 bit12..15
+  导致正中无响应与坐标折叠。现用完整 16 位坐标 + `touchscreen_parse_properties()` 后强制 ABS 轴
+  `5760×12864` 由 libinput 归一化；驱动自报 `app_info max_x=5759 max_y=12863`，与
+  `4×1440×3216 − 1` 分毫不差。已删除 udev hwdb 临时代偿。
 
 ### B4 面板驱动骨架（2027-01-01 起）
 

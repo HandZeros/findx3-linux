@@ -57,3 +57,18 @@
 - 本机 `fetch_v42.py` 已补相同 header 对齐，双方独立装配一致；`docs/TODO.md` P0 #1 与 `docs/bringup-log.md` §62 已更新。
 - 待本机直刷 `/dev/sde26` 验 `/dev/input/event0`、Weston 无 `outside expected range` 与两轴全范围变化，
   再按原始坐标一次定准 `touchscreen-size-x/y` / swap / invert（DTB 热修）；失败回退 v39。
+
+## 22:55 终态同步（v43 触摸正式可用）
+- 本机实机侧 §63 从 ColorOS F.21 线刷包 `findx3_9008_v13_F21.7z` 提取原厂 DTBO（32 条目），
+  发现原厂触控 `panel-coords` 为显示坐标 4~5 倍（Find X3 对应 4×）；据此定位 v42 真正根因是
+  `& 0xfff` 截断 bit12..15，而非轴向/缩放问题。修复 `1bd3d96`（`docs/v43-coordinate-16bit.md`）：
+  使用完整 16 位坐标，ABS 轴强制 `5760×12864` 由 libinput 归一化，并打印 `app_info.max_x/max_y`。
+- CI #19（`1bd3d96`）与 #20（`f0d9dd0`）均因 `scripts/inject-touch.sh` 旧 12 位锚点（及注释残留
+  `& 0xfff`）失败；`752dda3` 收紧断言为 `x = le16_to_cpu(point->x);` 且排除 `& 0xfff` 反锚点后
+  CI #21（`53151054551`）全绿。当前分支 HEAD `752dda3` 与 CI #21 一致。
+- 本机装配 `findx3-v43-touch-16bit.img`（85,786,624 B，sha256
+  `8d06996217ee663718928fc0bc868ba6c91b5ff8b930fb8b5bd94bfa03db6d50`）并刷入 `/dev/sde26`，
+  SHA256 回读一致。驱动自报 `max_x=5759 max_y=12863`（= 4×1440×3216 − 1），Weston 无越界告警；
+  删除 udev hwdb 临时代偿后，引导式五点标定 **5/5 命中、最大误差 36px**（§64），触摸正式可用。
+- 主项目 `docs/TODO.md` P0 #1 已标记完成；当前 P0 仅余 `dsi_err_worker: status=4` 周期告警与
+  背光偶发 `bl_power=1` 守护观察，P1 首项为 Wi-Fi（QCA6390 power sequencing 回移，§58）。
