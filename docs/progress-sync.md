@@ -145,3 +145,30 @@
   kernel/DTB/cmdline 往返校验通过；已更新 `manifest-v47.json` 与隔壁协作简报。
 - **工具根治**：`tools/assemble_boot_img.py` 新增保留 `os_ver_raw`，mkbootimg 后覆写
   `[44:48]` 并断言，避免 v48+ 再漂移；复跑工具输出与手动对齐结果逐字节一致。
+
+## 00:58 v47 蓝牙实机打通 + v48 OTG 离线复核（2027-01-02）
+- 隔壁 §67 已完成 **v47 蓝牙打通**：`findx3-v47-bt.img` 实机刷入后 `hci_qca` 加载
+  `qca/htbtfw20.tlv` + `qca/htnv20.bin`，`hci0` 因缺 BDADDR 处于
+  `Unconfigured controller`；新增 `/usr/local/bin/findx3-bt-addr.sh` + service 从 Wi-Fi MAC
+  `00:03:7f:12:a3:a3` 派生 LAA `02:03:7F:12:A3:A3`，开机 `btmgmt public-addr` → `power on`，
+  最终 `bluetoothctl show` 为 `Controller 02:03:7F:12:A3:A3 (public)`、`Powered: yes`，扫到 12 台设备；
+  Wi-Fi 自动连 `H&W`，`usb0` + `wlp1s0` 双 SSH 通道可用。
+- **SHA256 澄清**：隔壁实机刷的是 header 漂移版 `64dfec14…750e`（实测无影响，蓝牙/Wi-Fi 正常）；
+  本地 `findx3-v47-bt.img` 随后被对齐为 `d54388b7…e05`（`os_version@44=0x10`），
+  **v48 以对齐版为基底**，无需重刷 v47。隔壁本地提交 `1807526` 已记录 v47 结果。
+- **v48（USB OTG，DTB-only）离线复核通过**：`findx3-v48-otg.img`
+  （87,097,344 B，sha256 `3674940a6a259e8ed13d7c35e25b993ecccc83f3fd782e5a9654b2136f417ae5`）
+  = `Image-v47` + `v48.dtb` `42d3354e…24c23`；`os_version@44=0x10` 与基底一致。
+  `v46.dtb` → `v48.dtb` 仅 1 个节点变化：`/soc@0/usb@a6f8800/usb@a600000` 的
+  `dr_mode: "peripheral" → "otg"`、新增 `role-switch-default-mode = "peripheral"`；
+  节点/符号数不变（1239 / 195），overlay dry-run **187/187 fixup、缺失 0**，
+  显示/触控/Wi-Fi/蓝牙链路零改动。
+- **P1 Venus 根因（新）**：`findx3_defconfig` 中 `CONFIG_VIDEO_QCOM_VENUS=m`，而 CI
+  `SKIP_MODULES=1` 只换 Image，导致 Venus 驱动从未加载、`/dev/video*` 不存在。
+  后续启用只需改 `=y`（Kconfig 依赖 `V4L_MEM2MEM_DRIVERS`/`VIDEO_DEV`/`QCOM_SMEM`/`IOMMU_API`
+  均已满足），并准备 `/lib/firmware/postmarketos/venus.mbn`（DTS 已设 `firmware-name`；
+  7.3.9 `sm8250_res` 默认名为 `qcom/vpu-1.0/venus.mbn`）。
+- **P0 #2/#3 显示候选改名 v49**：隔壁 v48 已占用于 OTG，我方两份显示侧最小补丁
+  （禁用 cmd-mode 58ms idle power collapse + `dsi_fifo_status()` 限频打印原始值）改称
+  `v49 display-candidate`，完整补丁与 CI 注入脚本草案见 `docs/v49-display-candidate.md`，
+  未触发 CI，待 v48 实机验证后按需启用。
