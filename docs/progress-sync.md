@@ -237,3 +237,12 @@
 - 已备好幂等注入草案 `scripts/inject-writeback.sh`（未接 CI）与完整审计
   `docs/writeback-issue5-audit.md`；建议隔壁 TODO P1 #1 标记「2/3 已含、1/3 不适用」，
   勿为该项单独触发 ~17 分钟 CI。
+
+## 05:45 P2 硬件线索离线清单（F.21 boot.img / dtbo.img）
+- 从 F.21 线刷包解析出隔壁 TODO P2 的可用硬件参数，详见 `docs/p2-hardware-inventory.md`：
+  NFC 为 NXP **SN100T**（pinctrl GPIO：IRQ 111、EN 110/83、CLK_REQ 7）；
+  屏下指纹 Goodix 光学（IRQ 23 高有效、RST 68、LDO 3.3V/150mA）；
+  摄像头 6×CSIPHY（ac6a000..ac74000）+ 2×CCI（ac4f000/ac50000），
+  但 sensor 型号未在 boot.img/dtbo.img 明文中，需 vendor 或实机探测；
+  音频 WCD9380+WSA881x、基带 SDX55M、FSA4480 均与 K40 同平台。
+- 建议 P2 顺序：音频/基带 → NFC → 摄像头 → IMU（依赖 SLPI）。
