@@ -1,0 +1,39 @@
+# 双任务进度同步（2027-01-01 20:10，本机 fnOS 侧 ↔ 隔壁内核/CI 侧）
+
+## 分工
+- **隔壁（本仓库）**：内核源码、S3908 触控驱动、defconfig、GitHub Actions CI、离线 boot.img 装配工具。
+- **本机 fnOS 侧**（`C:\Users\hz\WorkBuddy\2026-12-27-20-00-37\FindX3-fnOS`）：实机刷写、动态调试抓包、桌面/锁屏与系统服务、K40-fnOS 更新核对。
+
+## 本机实机侧最新状态（截至 20:10）
+1. **系统**：7.3.9-fnos-findx3，当前 recovery 仍为 v38；UFS GPT `fnos_root` 24GiB / `fnos_vol` 201.6GiB；Web `:5666` 正常，1440×3216 Weston+Chromium 全屏桌面与锁屏正常。
+2. **显示**：v37 面板 reset 极性修复后稳定点亮；v38 保留 `qcom,sm8250` + UBWC + reset 修复。
+   - 遗留 P0：`dsi_err_worker: status=4` 每 ~3s 一次，暂不影响画面。
+   - 曾偶发黑屏，根因是背光 sysfs `bl_power=1` / `brightness=0`（不是显示链路/Weston）。已部署 `findx3-backlight-watch.service` + 20s timer 自动纠正，实测有效，开机 54min 内未复发。
+3. **锁屏/桌面**：`#lock-carrier` 已居中避让左上角挖孔（本机 §54，备份 `findx3-cutout.css.bak7`）；桌面状态栏与灵动岛为纯黑平衡版（§45~§51）。
+4. **K40-fnOS V3.2.0 核对**：已直接应用 `nmbd.service` 超时修复 drop-in（`Type=simple` + `--foreground --no-process-group`），服务由 failed 恢复 active；其余同平台项按优先级记入本机 `docs/TODO.md`。
+5. **触控实机抓包**：5203 帧 → 18421 帧完整日志 `C:\FindX3_Backup\k73\touch-dbg3.log`；长度分布 `1/13/25/37/49/61/73 = 1 + 12×N`（另有 3 帧异常长度 24/46/73? 实际 73 为 6 点合法，24/46 各 1 帧属传输损坏），证实每点 12 字节。已由隔壁采纳为 `docs/v38-report-hex.md` 与 `dcf85ca`。
+
+## 内核/CI 侧当前状态（20:10）
+- CI #13 `a68baae`（11 字节 SET_TOUCH_REPORT_CONFIG 草稿）已成功但**作废，勿刷**。
+- CI #14 `53135885062`（`dcf85ca`：12 字节 `u8 tail` + `(len-1)%sizeof(*point)` + `CONFIG_INPUT_EVDEV=y`）构建中，当前 step 12/17 `Build Image`；预计 ~20:40~20:50 出包。
+- CI #15 `ba1814c5` 已取消（避免并发占 runner）。
+
+## 下一步对齐（v39）
+1. CI #14 成功后下载 `findx3-build-14` 的 `Image`，沿用已验证的 `v38.dtb`（187/187 fixup，含 `qcom,sm8250`、UBWC、reset 极性、i2c13 触控节点），离线装配 `findx3-v39-touch.img`。
+2. 本机已备好自动等待与装配脚本 `C:\FindX3_Backup\k73\fetch_v39.py`（用隔壁 `tools/assemble_boot_img.py` 做往返校验），出包即生成 `C:\FindX3_Backup\k73\v35-display\findx3-v39-touch.img` 与 SHA256。两边目标路径相同：先完成者产出，另一方只做 SHA256 复核，避免生成两份不同镜像或重复刷写。
+3. 刷写走免 9008：fnOS SSH → rescan SCSI → `/dev/sde26`（recovery）→ `dd` → SHA256 复核 → reboot。
+4. 上板判据：`/dev/input/event0` 存在、无 `invalid touch report length`、Weston/libinput 识别触摸、桌面点按滑动与多点坐标连续合理；随后可去掉 `--continue-without-input` 并复核 X/Y 轴与 1440×3216 映射。
+
+## 本机待办（详见 `FindX3-fnOS/docs/TODO.md`）
+- P0：v39 触控验证；`dsi_err_worker`；背光守护继续观察。
+- P1：V3.2.0 Issue #5 内核写回补丁、Venus v2、QNN、OTG、通用维护脚本。
+- P2：摄像头/移动网络/通话/GPS/NFC/传感器/电池温控。
+- P3：剩余 K40 可见文案、模拟电量 0% 接真实电池、默认启动流程确认。
+
+## CI #14 失败快报（20:23，本机侧诊断）
+- **失败点**：step 13 `Verify panel driver + display stack built into Image`，报错 `::error::s3908 报告解析未链入 vmlinux`；step 12 `Build Image` 已成功。
+- **根因**：`dcf85ca` 把 CI 断言从 `nm vmlinux | grep " tcm_set_report_config$"`（非 static 函数）改成了 `nm vmlinux | grep " tcm_handle_touch_report$"`，但 `tcm_handle_touch_report` 是 `static int`，在 `-O2` 下被内联，`vmlinux` 里没有该符号——**是校验断言写错，不是内核或 12 字节补丁有问题**。
+- **建议修复（不抢推，交隔壁提交）**：把该行改为源码级校验 + 可链接符号校验，例如
+  `grep -q '(len - 1) % sizeof(\*point)' "$KD/drivers/input/touchscreen/synaptics_s3908.c"` 且
+  `nm "$KD/vmlinux" | grep -q 'syna_i2c_driver'`。
+- 修复后重跑约 18~20 分钟即可出 `findx3-build-NN`；本机 `fetch_v39.py` 仍指向 `53135885062`，隔壁新 run 出来后需把 `RUN_ID` 更新或由隔壁直接装配共用路径。

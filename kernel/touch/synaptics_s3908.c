@@ -267,26 +267,28 @@ static void tcm_input_close(struct input_dev *dev)
  */
 
 /* OPPO Find X3 (PEDM00) ships a 12-byte point layout, one byte longer than
- * the OnePlus 8T default used upstream. On-device capture (v38, 5203 frames)
- * shows: a5 11 <len:le16> + payload[0]=FPS + 12 bytes per active touch,
- * i.e. len = 1 + 12 * N. The first 11 bytes match the upstream struct below
- * (b2..b5 = idx/class/x/y le32), with an extra trailing byte per point.
- * Multi-touch frames confirm 12-byte stepping: b0 = 0x10, 0x11, ..., 0x15.
+ * the OnePlus 8T default used upstream. On-device capture (v38, 18421 frames,
+ * 23337 touch points) shows: a5 11 <len:le16> + payload[0]=FPS + 12 bytes per
+ * active touch, i.e. len = 1 + 12 * N.
+ *
+ * Crucially, the 4-byte packed {idx:4, class:4, x:12, y:12} object starts at
+ * byte 0 of each point, NOT byte 2: b0 = 0x10..0x15 gives idx = b0 & 0xf and
+ * class = b0 >> 4 (1), matching the active slot count exactly. b1..b2 (low 12
+ * bits) and b3..b4 (low 12 bits) are the two 12-bit coordinates; b5..b9 are
+ * z/width/tx/rx and b10..b11 are padding. The previous v39 layout shifted the
+ * u32 by 2 bytes, so y was assembled from (b4>>4)|(b5<<4) -- mostly the z
+ * value * 16 -- which pinned one axis to ~113..257 regardless of finger position.
  */
 struct tcm_report_point {
-	u8 unknown;
-	u8 buttons;
-	__le32 point; /* idx : 4, class : 4, x : 12, y : 12 */
-	// u8 idx : 4;
-	// u8 classification : 4;
-	// u16 x : 12;
-	// u16 y : 12;
-	u8 z;
-	u8 width_x;
-	u8 width_y;
-	u8 tx;
-	u8 rx;
-	u8 tail;
+	u8 idx_class;   /* idx : 4, class : 4 */
+	__le16 x;       /* x : 12 (low 12 bits), b1..b2 */
+	__le16 y;       /* y : 12 (low 12 bits), b3..b4 */
+	u8 z;           /* b5 */
+	u8 width_x;     /* b6 */
+	u8 width_y;     /* b7 */
+	u8 tx;          /* b8 */
+	u8 rx;          /* b9 */
+	u8 pad[2];      /* b10..b11 */
 } __packed;
 
 static int tcm_handle_touch_report(struct tcm_data *tcm, const char *buf, size_t len)
@@ -320,10 +322,8 @@ static int tcm_handle_touch_report(struct tcm_data *tcm, const char *buf, size_t
 	for (int i = 0; i < (len - 1) / sizeof(*point); i++) {
 		u8 major_width, minor_width;
 		u16 idx, x, y;
-		u32 _point;
 
-		point = (struct tcm_report_point *)buf;
-		_point = le32_to_cpu(point->point);
+		point = (const struct tcm_report_point *)buf;
 
 		minor_width = point->width_x;
 		major_width = point->width_y;
@@ -331,9 +331,9 @@ static int tcm_handle_touch_report(struct tcm_data *tcm, const char *buf, size_t
 		if (minor_width > major_width)
 			swap(major_width, minor_width);
 
-		idx = _point & 0xf;
-		x = (_point >> 8) & 0xfff;
-		y = (_point >> 20) & 0xfff;
+		idx = point->idx_class & 0xf;
+		x = le16_to_cpu(point->x) & 0xfff;
+		y = le16_to_cpu(point->y) & 0xfff;
 
 		dev_dbg(&tcm->client->dev, "touch report: idx %u x %u y %u\n",
 			idx, x, y);
