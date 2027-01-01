@@ -84,10 +84,12 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
-		stdout-path = "framebuffer0";
+		stdout-path = "serial0";
 
-		/* 占位：Find X3 面板 S6E3HC3 1440x3216（项目 20061），splash 缓冲在原厂 dtb 的
-		 * cont_splash_region@0x9c000000（0x2300000）；B4 点亮显示时改为真实 panel/DSI 节点。 */
+		/* B4（面板 S6E3HC3 1440x3216，项目 20061）：真实 mdss_dsi0 + panel 节点已启用，
+		 * 所以关掉 simple-framebuffer 占位，让 msm DRM 独占显示（/dev/fb0 来自 msm 的
+		 * fbdev 仿真）。若面板驱动未就绪，把下面 status 改回 "okay" 即可退回 ABL splash 缓冲。
+		 * 原占位缓冲在 cont_splash_region@0x9c000000（0x2300000）。 */
 		framebuffer0: framebuffer@9c000000 {
 			compatible = "simple-framebuffer";
 			reg = <0x0 0x9c000000 0x0 (1440 * 3216 * 4)>;
@@ -95,6 +97,7 @@
 			height = <3216>;
 			stride = <(1440 * 4)>;
 			format = "a8r8g8b8";
+			status = "disabled";
 		};
 	};
 
@@ -500,10 +503,12 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
+		/* B4：面板 vout 供电。原厂面板 supply 表 vout=1.28V（pm8150a L2C），
+		 * stock dtb 标称范围 1.2~1.304V；此前按默认 1.2V 写，改为 1.28V。 */
 		vreg_l2c_1p2: ldo2 {
 			regulator-name = "vreg_l2c_1p2";
-			regulator-min-microvolt = <1200000>;
-			regulator-max-microvolt = <1200000>;
+			regulator-min-microvolt = <1280000>;
+			regulator-max-microvolt = <1280000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
@@ -563,10 +568,12 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
-		vreg_l11c_3p3: ldo11 {
-			regulator-name = "vreg_l11c_3p3";
-			regulator-min-microvolt = <3296000>;
-			regulator-max-microvolt = <3296000>;
+		/* B4：面板 vdd 供电。原厂 OPPO 面板 supply 表 vdd=3.2V（pm8150a L11），
+		 * stock dtb 范围 2.9~3.304V；此前 3.296V 贴近上限，改为 3.2V。 */
+		vreg_l11c_3p2: ldo11 {
+			regulator-name = "vreg_l11c_3p2";
+			regulator-min-microvolt = <3200000>;
+			regulator-max-microvolt = <3200000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 			regulator-always-on;
 		};
@@ -591,7 +598,8 @@
 };
 
 &dispcc {
-       status = "disabled";
+	/* B4：mdss/dsi 的显示时钟源，面板 bring-up 必须打开（此前 USB-only 阶段关着）。 */
+	status = "okay";
 };
 
 &gmu {
@@ -622,6 +630,54 @@
  */
 
 &mdss {
+	status = "okay";
+};
+
+/*
+ * B4：S6E3HC3 DSI 面板（OPPO 项目 20061，原厂面板 DTSI
+ * dsi-panel-oplus20061-samsung-1440-3216-dsc-cmd）。
+ *
+ * 接线事实取自原厂 dtbo（__fixups__ / __symbols__ 解析）与 stock dtb：
+ *   reset gpio = TLMM 75（原厂 sde_dsi_active），vout gpio = TLMM 8
+ *   （panel_vout_active），TE = TLMM 66（mdp_vsync），te-esd = 109、vddr-aod-en = 139
+ *   （ESD/AOD 用，骨架阶段未接）；
+ *   供电：vddio = pm8150_l14 (1.8V，vreg_l14a_1p8)
+ *         vout  = pm8150a L2C (1.28V，vreg_l2c_1p2)
+ *         vdd   = pm8150a L11 (3.2V，vreg_l11c_3p2)
+ */
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "samsung,s6e3hc3";
+		reg = <0>;
+
+		reset-gpios = <&tlmm 75 GPIO_ACTIVE_LOW>;
+
+		vddio-supply = <&vreg_l14a_1p8>;
+		vout-supply = <&vreg_l2c_1p2>;
+		vdd-supply = <&vreg_l11c_3p2>;
+
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&panel_reset_default &panel_vout_default &panel_vsync>;
+		pinctrl-1 = <&panel_reset_suspend &panel_vout_suspend &panel_vsync>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l5a_0p88>;
 	status = "okay";
 };
 
@@ -713,6 +769,43 @@
 &tlmm {
 	/* TODO(findx3): kebab 的 gpio-reserved-ranges；Find X3 的保留 GPIO 段待核对 */
 	gpio-reserved-ranges = <28 4>, <40 4>;
+
+	/* B4 面板：reset=GPIO75、vout=GPIO8、TE/VSYNC=GPIO66（取值同原厂 stock dtb pmx_sde） */
+	panel_reset_default: panel-reset-default-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	panel_reset_suspend: panel-reset-suspend-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	panel_vout_default: panel-vout-default-state {
+		pins = "gpio8";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	panel_vout_suspend: panel-vout-suspend-state {
+		pins = "gpio8";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	panel_vsync: panel-vsync-state {
+		pins = "gpio66";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
 
 	bt_en_active: bt-default-state {
 		bt-en {

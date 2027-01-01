@@ -15,14 +15,16 @@ OPPO Find X3（PEDM00 / OP4E5D / 项目 20061，骁龙 870 SM8250-AC）主线 Li
 ## 仓库内容
 
 ```
-device/sm8250-oppo-findx3.dts    # 真参数 DTS（源自 findx3-fnos B2，原厂 dtb/dtbo entry27 提取）
-kernel-configs/findx3_defconfig  # 固化配置（B1 G0b PASS 的 88 项零偏差版）
+device/sm8250-oppo-findx3.dts    # 真参数 DTS（源自 findx3-fnos B2）+ B4 面板 DSI/panel/pinctrl 节点
+kernel/panel-s6e3hc3/            # B4：S6E3HC3 主线面板驱动骨架（CI 注入内核树编译）
+kernel-configs/findx3_defconfig  # 固化配置（B1 G0b PASS 的 88 项零偏差版）+ S6E3HC3=y
 initramfs/                       # B3 救援 initramfs（USB NCM 172.16.42.1 + telnetd + 按键记录）
 boot/build_boot.sh               # header v2 打包（自研 mkbootimg.py，原厂 boot 往返校验过）
-tools/mkbootimg.py|fdt.py|tty.py # 主项目工具链
+tools/mkbootimg.py|fdt.py|tty.py # 主项目工具链（fdt.py 修正了非对齐 FDT 的 padding 对齐 bug）
+tools/scan_dtbo.py               # 从原厂 dtbo 解析显示 overlay（面板供电/GPIO/pinctrl 事实来源）
 tools/overlay-dryrun.sh          # 离线枚举 stock dtbo entry27 __fixups__ 缺失 label（本地跑，勿提交备份镜像）
-docs/                            # params-from-dtbo.md（参数提取记录）、PLAN/facts（独立调研存档）
-.github/workflows/build.yml      # CI 流水线
+docs/                            # panel-s6e3hc3.md（B4 面板笔记）、params-from-dtbo.md、PLAN/facts
+.github/workflows/build.yml      # CI 流水线（含面板驱动注入 + dtb/驱动双校验）
 ```
 
 ## CI 产物用法
@@ -66,7 +68,16 @@ recovery 分区 + BCB 维持开机自启（ColorOS 暂不可达，F.21 线刷包
 
 1. fnos_vol 存储池 Web 初始化（用户操作）
 2. Wi-Fi (QCA6390/ath11k) 实测——固件已在 rootfs 内（ath11k/QCA6390/hw2.0 ✓）
-3. S6E3HC3 面板驱动（屏幕点亮，阶段 4，最大工作量）
+3. S6E3HC3 面板驱动（屏幕点亮，阶段 4，最大工作量）——**骨架已开工**，见下
+
+### B4 面板驱动骨架（2027-01-01 起）
+
+- 驱动 `kernel/panel-s6e3hc3/panel-samsung-s6e3hc3.c`（compatible `samsung,s6e3hc3`）：
+  120 Hz 单时序 + DSC + 三段供电 + 原厂 on/off 序列 + DCS 11-bit 背光，模型同 `panel-samsung-amb655x`
+- DTS：`&mdss_dsi0` + panel 节点 + pinctrl（reset=75、vout=8、TE=66），**`&dispcc` 改 okay**，
+  simple-framebuffer 关掉让 msm DRM 独占显示；`vreg_l2c_1p2` 改 1.28 V、`vreg_l11c` 改 3.2 V（按原厂）
+- CI 自动把驱动注入内核树编译，并校验 dtb 含 panel 节点、`panel-samsung-s6e3hc3.o` 已生成
+- 接线事实、验证步骤、风险预案全部见 **`docs/panel-s6e3hc3.md`**
 4. K40 特有服务裁剪（FT8756 触摸/CS35L41 功放等残留日志）
 
 ## 风险红线（与主项目一致）

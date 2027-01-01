@@ -44,6 +44,9 @@ jobs:
           }
           cp kernel-configs/findx3_defconfig "$KD/arch/arm64/configs/"
 
+      - name: Inject Find X3 panel driver (Samsung S6E3HC3)
+        run: bash scripts/inject-panel.sh "${{ env.KERNEL_DIR }}"
+
       - name: Configure
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- findx3_defconfig
 
@@ -60,8 +63,22 @@ jobs:
             exit 1
           fi
 
+      - name: Verify panel node wired in dtb
+        run: |
+          dtc -I dtb -O dts out/sm8250-oppo-findx3.dtb > out/findx3.dts.decompiled
+          grep -q 'samsung,s6e3hc3' out/findx3.dts.decompiled || { echo "::error::panel 节点未编进 dtb"; exit 1; }
+          grep -q 'reset-gpios' out/findx3.dts.decompiled || { echo "::error::panel reset-gpios 缺失"; exit 1; }
+          echo "panel node OK"
+
       - name: Build Image
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
+
+      - name: Verify panel driver built into Image
+        run: |
+          KD="${{ env.KERNEL_DIR }}"
+          grep -q '^CONFIG_DRM_PANEL_SAMSUNG_S6E3HC3=y' "$KD/.config" || { echo "::error::S6E3HC3 配置未生效"; exit 1; }
+          test -f "$KD/drivers/gpu/drm/panel/panel-samsung-s6e3hc3.o" || { echo "::error::面板驱动未编译"; exit 1; }
+          echo "panel driver object OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         run: |

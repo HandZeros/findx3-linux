@@ -1,0 +1,11 @@
+
+config DRM_PANEL_SAMSUNG_S6E3HC3
+	tristate "Samsung S6E3HC3 QHD+ DSC cmd mode panel (OPPO Find X3)"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	select DRM_DISPLAY_DSC_HELPER
+	help
+	  Say Y or M here to enable support for the Samsung S6E3HC3
+	  1440x3216 DSC command mode panel found in OPPO Find X3 (PEDM00).
+

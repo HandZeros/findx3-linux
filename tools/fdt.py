@@ -72,6 +72,11 @@ def parse(data, offset=0):
     )
     if magic != FDT_MAGIC:
         raise ValueError("not an fdt at offset %d (magic %08x)" % (offset, magic))
+    # FDT 内部的 padding 是相对结构块起点（FDT 起始偏移）计算的，
+    # dtbo.img 里的 FDT 不一定 4 字节对齐（如 0x90941e），不能用绝对偏移对齐。
+    def _align(x):
+        return offset + ((x - offset + 3) & ~3)
+
     end = offset + totalsize
     p = offset + off_struct
     strings = offset + off_strings
@@ -83,7 +88,7 @@ def parse(data, offset=0):
         if tok == FDT_BEGIN_NODE:
             e = data.index(b"\x00", p)
             name = data[p:e].decode("utf-8", "replace")
-            p = (e + 1 + 3) & ~3
+            p = _align(e + 1)
             node = Node(name, cur)
             if cur is not None:
                 cur.children.append(node)
@@ -101,7 +106,7 @@ def parse(data, offset=0):
             nend = data.index(b"\x00", strings + nameoff)
             pname = data[strings + nameoff: nend].decode("utf-8", "replace")
             cur.props[pname] = data[p: p + ln]
-            p = (p + ln + 3) & ~3
+            p = _align(p + ln)
         elif tok == FDT_NOP:
             continue
         elif tok == FDT_END:
