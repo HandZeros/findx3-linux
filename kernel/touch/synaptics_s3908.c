@@ -271,18 +271,19 @@ static void tcm_input_close(struct input_dev *dev)
  * 23337 touch points) shows: a5 11 <len:le16> + payload[0]=FPS + 12 bytes per
  * active touch, i.e. len = 1 + 12 * N.
  *
- * Crucially, the 4-byte packed {idx:4, class:4, x:12, y:12} object starts at
- * byte 0 of each point, NOT byte 2: b0 = 0x10..0x15 gives idx = b0 & 0xf and
- * class = b0 >> 4 (1), matching the active slot count exactly. b1..b2 (low 12
- * bits) and b3..b4 (low 12 bits) are the two 12-bit coordinates; b5..b9 are
- * z/width/tx/rx and b10..b11 are padding. The previous v39 layout shifted the
- * u32 by 2 bytes, so y was assembled from (b4>>4)|(b5<<4) -- mostly the z
- * value * 16 -- which pinned one axis to ~113..257 regardless of finger position.
+ * Crucially, the point object starts at byte 0, NOT byte 2: b0 = 0x10..0x15
+ * gives idx = b0 & 0xf and class = b0 >> 4 (1). b1..b2 and b3..b4 are FULL
+ * little-endian 16-bit X/Y coordinates in panel space (4x the 1440x3216
+ * display, i.e. 5760x12864; stock dtbo uses the same 4-5x panel-coordinate
+ * convention). The previous v42 code masked them with & 0xfff, discarding
+ * X/Y bits 12..15: center touches (~2880,6432) folded to (~2880,2288) and
+ * right/bottom touches wrapped around, which looked like palm ghosts and made
+ * calibration impossible.
  */
 struct tcm_report_point {
 	u8 idx_class;   /* idx : 4, class : 4 */
-	__le16 x;       /* x : 12 (low 12 bits), b1..b2 */
-	__le16 y;       /* y : 12 (low 12 bits), b3..b4 */
+	__le16 x;       /* x : full 16-bit panel coordinate, b1..b2 */
+	__le16 y;       /* y : full 16-bit panel coordinate, b3..b4 */
 	u8 z;           /* b5 */
 	u8 width_x;     /* b6 */
 	u8 width_y;     /* b7 */
@@ -290,6 +291,10 @@ struct tcm_report_point {
 	u8 rx;          /* b9 */
 	u8 pad[2];      /* b10..b11 */
 } __packed;
+
+/* Find X3 panel reports 4x display resolution; display is 1440x3216. */
+#define FINDX3_PANEL_MAX_X	5760
+#define FINDX3_PANEL_MAX_Y	12864
 
 static int tcm_handle_touch_report(struct tcm_data *tcm, const char *buf, size_t len)
 {
@@ -332,8 +337,8 @@ static int tcm_handle_touch_report(struct tcm_data *tcm, const char *buf, size_t
 			swap(major_width, minor_width);
 
 		idx = point->idx_class & 0xf;
-		x = le16_to_cpu(point->x) & 0xfff;
-		y = le16_to_cpu(point->y) & 0xfff;
+		x = le16_to_cpu(point->x);
+		y = le16_to_cpu(point->y);
 
 		dev_dbg(&tcm->client->dev, "touch report: idx %u x %u y %u\n",
 			idx, x, y);
@@ -452,6 +457,7 @@ static int tcm_hw_init(struct tcm_data *tcm, u16 *max_x, u16 *max_y)
 
 	*max_x = le16_to_cpu(app_info.max_x);
 	*max_y = le16_to_cpu(app_info.max_y);
+	dev_info(&tcm->client->dev, "app_info max_x=%u max_y=%u\n", *max_x, *max_y);
 
 	return 0;
 }
@@ -540,6 +546,15 @@ static int tcm_probe(struct i2c_client *client)
 	input_set_abs_params(tcm->input, ABS_MT_PRESSURE, 0, 255, 0, 0);
 
 	touchscreen_parse_properties(tcm->input, true, &tcm->props);
+
+	/* DTB advertises the 1440x3216 display size, but the controller reports
+	 * 16-bit panel coordinates at 4x resolution. Override the MT axis range
+	 * so libinput scales the full coordinate space onto the display.
+	 */
+	input_set_abs_params(tcm->input, ABS_MT_POSITION_X, 0, FINDX3_PANEL_MAX_X, 0, 0);
+	input_set_abs_params(tcm->input, ABS_MT_POSITION_Y, 0, FINDX3_PANEL_MAX_Y, 0, 0);
+	dev_info(&client->dev, "touch axes: panel %ux%u (app_info %ux%u)\n",
+		 FINDX3_PANEL_MAX_X, FINDX3_PANEL_MAX_Y, max_x, max_y);
 
 	ret = input_mt_init_slots(tcm->input, 10, INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
 	if (ret)
