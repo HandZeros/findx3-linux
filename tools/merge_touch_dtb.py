@@ -4,12 +4,12 @@
 
 背景：
   隔壁现役 v37 的 DTB 是 v22（187 stub 符号，187/187 fixup）+ B4 显示链路 + v37
-  面板复位极性修复，但它源自自研 7.2.0 DTS，i2c13 路径为
-  /soc@0/geniqup@ac0000/i2c@a94000（主线 7.3.9 DTS 为 /soc@0/i2c@a94000），
-  且没有触控节点。
+  面板复位极性修复，但 i2c13 处于 disabled 且没有触控节点。CI 新编出的主线 7.3.9
+  DTB 含 B5 触控链路（i2c13 下 touchscreen@48 / touchscreen@4b 与 pinctrl 状态）；
+  实测两侧 i2c13 路径同为 /soc@0/geniqup@ac0000/i2c@a94000。
 
-本脚本以 v37 DTB 为基底，从 CI 新编出的主线 DTB 读取触控真值属性，按路径映射
-合并进 v37 DTB，并做 phandle 重映射，保留全部 187 个 stub 符号与既有显示/复位修复。
+本脚本以 v37 DTB 为基底，从 CI 新编出的主线 DTB 读取触控真值属性，合并进 v37 DTB，
+并做 phandle 重映射，保留全部 187+8 个符号与既有 UBWC / 面板复位修复。
 
 用法：
   python tools/merge_touch_dtb.py --base v37.dtb --mainline ci10.dtb -o v38.dtb
@@ -24,8 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fdt  # noqa: E402
 from merge_display_dtb import serialize  # noqa: E402
 
-I2C_ML = "/soc@0/i2c@a94000"
-I2C_BASE = "/soc@0/geniqup@ac0000/i2c@a94000"
+I2C_ML = "/soc@0/geniqup@ac0000/i2c@a94000"
+I2C_BASE = I2C_ML
 TOUCH48 = I2C_ML + "/touchscreen@48"
 TOUCH4B = I2C_ML + "/touchscreen@4b"
 TLMM = "/soc@0/pinctrl@f100000"
