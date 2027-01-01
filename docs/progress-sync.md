@@ -191,3 +191,11 @@
   `/soc/i2c@884000/fsa4480@42`（`qcom,fsa4480-i2c`，`fsa4480,hs-det-gpio = <&tlmm 11 0>`），
   `dtbo.img` entry27 `fragment@45` 补 `qcom,usbplug-cc-gpio = <&tlmm 65 0>`。
   建议先实测 host 是否已有 VBUS，再决定是否启用 pm8150b VBUS regulator。
+
+## 01:10 v50 CI 改动离线预检（隔壁工作区，尚未提交）
+- 隔壁已在工作区准备 v50：`scripts/inject-display.sh`（采用我方 `display-idle-candidate`
+  的 `idle_pc_supported = false` 补丁）+ `build.yml` 注入/断言 + `CONFIG_VIDEO_QCOM_VENUS=y`。
+- 预检结论：**全部自洽**。`venus/Makefile` 确有 `venus-core.o` 复合目标；`VIDEO_DEV`
+  由 `MEDIA_CAMERA_SUPPORT=y` 默认选中、`IOMMU_API` 由 `QCOM_IOMMU=y` 选中，其余依赖被
+  `select`；`inject-display.sh` 锚点唯一。未替隔壁提交，留其自行推送触发 CI。
+- 运行时需 `/lib/firmware/postmarketos/venus.mbn`（DTS `firmware-name` 已指向）。
