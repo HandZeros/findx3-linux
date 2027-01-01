@@ -203,3 +203,11 @@
 - 其余预检仍成立：`VIDEO_DEV` 由 `MEDIA_CAMERA_SUPPORT=y` 默认选中、`IOMMU_API` 由
   `QCOM_IOMMU=y` 选中，其余依赖被 `select`；`inject-display.sh` 锚点唯一。
 - 运行时需 `/lib/firmware/postmarketos/venus.mbn`（DTS `firmware-name` 已指向）。
+
+## 01:35 P1 #12 FastRPC/QNN 与 DSP -22 离线审计
+- `CONFIG_QCOM_FASTRPC=y` 已内建，`v49.dtb` 三核 `fastrpc` + `compute-cb@1..8` 节点齐全；
+  `no reserved DMA memory for FASTRPC` 为 `dev_info` 回退 CMA，非错误。
+- 逐文件比对 omnipha 7.3.9 与 K40 7.2.2 的 `qcom_q6v5_pas.c`、`mdt_loader.c`、
+  `qcom_pas.c`、`qcom_scm.c`：SM8250 的 `qcom_pas_data`、`use_tzmem`、`init_image2`、
+  `prepare_and_auth_reset` 完全一致，无 7.3.9 PAS 回归；-22 更可能是实机 rootfs
+  固件路径/软链或 TZ metadata 拒绝，已在隔壁协作简报 §10 给出实机核对命令。
