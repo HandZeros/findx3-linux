@@ -184,3 +184,10 @@
   `findx3-v49-otg.img` 87,097,344 B、sha256 `be0351d66356ef5e2192cdaa9edd561b62c21b564b4a4dc18c2c1f9c6d3fea34`、
   `os_version@44=0x10` 与基底一致。
 - 待实测：host 模式 VBUS 供电（Type-C/PD 未启用，需插 U 盘/键鼠验证后决定是否做 v50）。
+- **v50 host VBUS 离线线索**：我方 DTB 已含但禁用的
+  `/soc@0/spmi@c440000/pmic@2/usb-vbus-regulator@1100`（`qcom,pm8150b-vbus-reg`）与
+  `typec@1500`（`qcom,pm8150b-typec`），defconfig 已有 `CONFIG_REGULATOR_QCOM_USB_VBUS=y` /
+  `CONFIG_TYPEC_QCOM_PMIC=y`；F.21 原厂 `boot.img` DTB 有
+  `/soc/i2c@884000/fsa4480@42`（`qcom,fsa4480-i2c`，`fsa4480,hs-det-gpio = <&tlmm 11 0>`），
+  `dtbo.img` entry27 `fragment@45` 补 `qcom,usbplug-cc-gpio = <&tlmm 65 0>`。
+  建议先实测 host 是否已有 VBUS，再决定是否启用 pm8150b VBUS regulator。
