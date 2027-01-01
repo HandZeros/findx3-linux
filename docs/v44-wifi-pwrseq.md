@@ -198,7 +198,7 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
   的显示侧候选补丁编号独立；实机 v47/v48/v49 镜像为 `os_version@44=0` 版，
   功能实测正常（隔壁工具已修复该 header 漂移，后续镜像以对齐版为基底）。
 
-## v50：显示 idle_pc 修复生效 + Venus 内建（固件待补）
+## v50：显示 idle_pc 修复 + Venus 内建（固件待补）
 
 - CI `53172686392`（head `3717681`）全绿：`scripts/inject-display.sh` 将
   `drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c` 中 `dpu_enc->idle_pc_supported`
@@ -206,9 +206,11 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
   `CONFIG_VIDEO_QCOM_VENUS=y`（KC 7.3.9 目标文件为 `venus/core.o`，不是 `venus-core.o`）。
 - `findx3-v50-venus-display.img` `f60c5342e2e42556b300123b7f28beb5a19955a1d7546a829ee3938df8e32210`
   = `Image-v50` `db8f7590…` + `v49.dtb` `9f40b0a8…`，经 SSH 刷 `/dev/sde26` 校验通过。
-- **显示侧已生效**：启动后 `bl_power=0`、`brightness=2047`，启动 3 分钟内
-  `dsi_err_worker` 计数 **0**（v49 同期为 7 次 / 约 8.7s 一次），Wi-Fi/蓝牙/USB OTG
-  默认 `device` 全部保持正常。
+- **显示侧**：启动后 `bl_power=0`、`brightness=2047`，Wi-Fi/蓝牙/USB OTG
+  默认 `device` 全部保持正常。`idle_pc_supported = false` 解决的是静止 58ms
+  关 DSI/背光资源的偶发黑屏根因（需长时间观察确认）；`dsi_err_worker: status=4`
+  仍每 ~8.7s 出现，属 `dsi_fifo_status()` CMD_DMA_FIFO 水位提示（0x100/0x200），
+  不触发 `dsi_sw_reset`、不影响画面（短时 uptime 下计数为 0 曾造成误判）。
 - **Venus 固件待补**：`qcom-venus aa00000.video-codec` probe 到
   `Direct firmware load for postmarketos/venus.mbn failed with error -2`（0.59s 时
   rootfs 未就绪），手工 unbind/bind 后固件可读但 `qcom_mdt_load` 返回 `-22`
