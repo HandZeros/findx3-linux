@@ -119,3 +119,32 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
 1. `lspci -nn` 出现 `17cb:1101`；
 2. `dmesg | grep -iE 'pwrseq|ath11k|qca6390'` 无 probe deferral / 固件加载错误；
 3. `ip link` 出现 `wlan0`，`nmcli device wifi list` 可扫描。
+
+## 实机调试结果（v45 / v46，Wi-Fi 已可用）
+
+`a7e8a709` 经 9008 刷入后不再跳 logo、fnOS 正常启动，但 `lspci` 无 `17cb:1101`。
+逐层解除两个 probe 阻塞（commit `113f124`）：
+
+1. **v45（供电）**：`qcom-rpmh-regulator 18200000.rsc:regulators-0: smps2: could not find
+   RPMh address for resource smpf2`。`/sys/kernel/debug/cmd-db` 只有 `smpa* / smpc* / ldoa* / ldoc*`，
+   **无 `smpf2`**（Find X3 无 PMIC-f 的 RPMh 资源），故 `vddpmu-supply = <&vreg_s2f_0p95>`
+   永远无法注册，导致 `qca6390-pmu` deferred probe。
+   改为 `&vreg_s6a_0p95`（0.95V，pm8150-s6，已注册为 `regulator.33`）。
+   `v45.dtb` sha256 `6e254b3c935b43fb9c9f4ba5ba610500f7f1808aad8c5db43edf9217b06a1019`，
+   镜像 `b616f3169bd5a199…` 经 SSH 刷 `/dev/sde26` 校验通过。
+2. **v46（GPIO21）**：`platform qca6390-pmu: deferred probe pending:
+   pwrseq-qcom_wcn: Failed to get the Bluetooth enable GPIO`。
+   `/sys/kernel/debug/pinctrl/f100000.pinctrl/pinmux-pins` 显示 `pin 21 (GPIO_21): GPIO f100000.pinctrl:567`
+   已被占用；扫 DTB 发现 `&uart6/bluetooth` 的 `enable-gpios = <&tlmm 21 0>` 与
+   `qca6390-pmu/bt-enable-gpios` 争抢同一 GPIO。
+   删除 BT 节点的 `enable-gpios`（保留 pinctrl 与 PMU ldo supply），由 pwrseq 独占 tlmm21。
+   `v46.dtb` sha256 `c1626b7ac1cc47b472528a2c61c3e157a486d5f498dd2f54589b85146ef68a8b`，
+   195 符号 / 187 fixup / 显示触控属性逐项不变。
+   镜像 `findx3-v46-wifi.img` sha256 `c70e82edc5098ccd84b8ea56b956aadaeabc2db54fe15099931fd633a554a555`。
+
+实测：
+- `lspci -nn`：`0000:01:00.0 Network controller [0280]: Qualcomm Technologies, Inc QCA6390 Wireless Network Adapter [17cb:1101] (rev 01)`
+- `dmesg`：`ath11k_pci 0000:01:00.0: qca6390 hw2.0`、`mhi mhi1: Loaded firmware ath11k/QCA6390/hw2.0/amss.bin (3628672 bytes)`、
+  `ath11k_pci 0000:01:00.0 wlp1s0: renamed from wlan0`；无 QCA6390 相关 deferred probe。
+- `nmcli -t -f DEVICE,TYPE,STATE device`：`wlp1s0:wifi:disconnected`、`p2p-dev-wlp1s0:wifi-p2p:disconnected`。
+- `nmcli device wifi list ifname wlp1s0` 扫到 `H&W_2.4G`（signal 89）、`H&W`（signal 75）及隐藏 SSID。
