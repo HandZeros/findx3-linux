@@ -72,3 +72,25 @@
   删除 udev hwdb 临时代偿后，引导式五点标定 **5/5 命中、最大误差 36px**（§64），触摸正式可用。
 - 主项目 `docs/TODO.md` P0 #1 已标记完成；当前 P0 仅余 `dsi_err_worker: status=4` 周期告警与
   背光偶发 `bl_power=1` 守护观察，P1 首项为 Wi-Fi（QCA6390 power sequencing 回移，§58）。
+
+## 23:06 隔壁进展核对 + v44 关键修正（内核/CI 侧）
+- 隔壁 §64（22:55）已确认 v43 触摸正式可用（5/5 标定、最大误差 36px），P0 头号阻塞关闭；
+  `docs/TODO.md` 22:55 更新，P0 仅余 `dsi_err_worker: status=4` 与背光守护观察，P1 首项 Wi-Fi。
+- Wi-Fi 提交 `5fcea0e`（`docs/v44-wifi-pwrseq.md`）已按 ColorOS F.21 原厂 DTB 补全
+  `qcom,qca6390-pmu` 节点与 `pci17cb,1101` consumer；**核对 omnipha 7.3.9 后确认自带
+  `drivers/power/sequencing/` 与 `pci-pwrctrl-pwrseq.c`**，无需从 K40 回移源码（TODO §58 有误）。
+- **发现并修正 v44 致命缺口**：omnipha 默认 `CONFIG_PCI_PWRCTRL_GENERIC=m`，把隐藏 tristate
+  `CONFIG_PCI_PWRCTRL_PWRSEQ` 拉成 `=m`；CI `SKIP_MODULES=1` 只换 Image，故
+  `pci-pwrctrl-pwrseq.o` 不会进系统，QCA6390 端点仍无法在 probe 前上电。
+  已取消注定无效的 CI #22（`53155293915`），提交 `34a4633` 显式内建
+  `CONFIG_PCI_PWRCTRL=y` / `CONFIG_PCI_PWRCTRL_PWRSEQ=y` / `CONFIG_PCI_PWRCTRL_GENERIC=y`
+  并在 CI 校验 `pci-pwrctrl-pwrseq.o`，触发 CI #23；`C:\FindX3_Backup\k73\fetch_v44.py`
+  的 `HEAD` 已同步为 `34a4633`。
+- **核对 K40 V3.2.0 Issue #5 三项写回修复**：omnipha 7.3.9 已内置等价或更新的实现
+  （`journal_shrink_one_cp_list` 带 `nr_to_scan` 与 `JBD2_SHRINK_BUSY_SKIP`、`ufshcd.c`
+  等待前 `__set_current_state(TASK_UNINTERRUPTIBLE)`、`md-llbitmap.c` 同步），无需移植。
+- **定位 `dsi_err_worker: status=4`**：`status` 为 `err_work_state` 位掩码，`0x4` =
+  `DSI_ERR_STATE_FIFO`（`REG_DSI_FIFO_STATUS` 非零），且未置 `0x8`
+  `DSI_ERR_STATE_MDP_FIFO_UNDERFLOW`，因此不会触发 `dsi_sw_reset`，与画面正常一致；
+  周期触发说明有非 MDP-underflow 的 FIFO 位（overflow 或 watermark）持续置位，
+  后续可在 `dsi_fifo_status()` 加限频打印原始寄存器值一次定准。
