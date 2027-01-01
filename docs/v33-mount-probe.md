@@ -140,3 +140,25 @@ iput / write_inode_now 落到 s_writepages_rwsem 上）。
 | 过 | 过 | journal replay 路径 bug；干净 fs 可用 7.3.9；后续：正常关机 + 报 bug |
 | 死 | 过 | 非恢复路径，rw 专属路径；看 S6 (ro,noload) 与孤儿/配额 |
 | 死 | 死 | fill_super 读路径或更底层（对照 S1/S3/S4 结果） |
+
+## 7. POSTMORTEM（2027-01-01 16:20，以主项目 bring-up-log §45 为准）
+
+**本探针的出发点（"7.3.9 死于 ext4 挂载"）是错的，v33-probe 已作废，不要再刷。**
+
+真实根因有两条：
+1. fnOS rootfs 是 usrmerge（`/lib -> usr/lib`），7.3.9 的 modules.tar.gz 解包把 `/lib`
+   顶成了真目录 → `/lib/systemd/systemd` 没了 → `/sbin/init` 悬空 → chroot 时 ENOENT
+   → init 脚本跑完 → PID1 退出 → kernel panic → panic=10 重启循环。
+2. v33 重建 cpio 时 padding 漏算 110 字节头，条目错位 2 字节，内核解包失步（已修）。
+
+v32 之所以"停在 v32: mounting"：mount 其实成功了，随后 chroot ENOENT → panic；
+**panic 一发生用户态立刻冻结**，0.5s 后的 dump1 无机会写 → 只剩 "mounting" 前的内容，
+被误读成 mount 冻结。7.3.9 救援 shell 里 mount(ro/noload/rw)/bind/tmpfs/dump 循环实测全正常。
+
+教训：**"最后一条 kmark 之后 0.5s 没 dump" 不能区分"硬锁死"与"panic/重启"**——panic 冻住用户态
+的效果一模一样。以后靠 dmesg 落盘定位时，要么把落盘循环改成 panic_notifier / pstore，
+要么在 dmesg 里加一行防重 `echo p > /proc/sysrq-trigger` 之外的独立见证（如
+`panic_print=0x1ff` 打开 panic 打印 + console 截屏）。
+
+第 3~6 节保留作为推理过程记录（含 7.3.9 ext4 metadata_bhs / s_writepages_rwsem 新机制的源码对比，
+若日后真遇到挂载死锁可复用）。

@@ -49,26 +49,45 @@ docs/                            # panel-s6e3hc3.md（B4 面板笔记）、param
 - CI 的 `-@` 符号表措施保留：它不是本路阻断点，但属于正确卫生，后续主线 DTS 套
   stock dtbo 的场景仍然需要。
 
-## 🏁 里程碑（2027-01-01 12:30）：fnOS 已在 Find X3 上线运行
+## 🏁 里程碑（2027-01-01 16:20）：fnOS 已在 7.3.9 上运行（v33/v34）
 
-主项目第二十九~三十七节：分区（fnos_root 24G + fnos_vol 201.6G）→ K40-fnOS V3.1.0
-rootfs 部署 → **fnOS 完整启动：SSH :22 + Web :5666 中文登录页在线**，品牌已改写为
-findx3。引导链 = K40 内核 Linux 7.2.2-alioth + 自研 Find X3 DTB + 原厂 recovery_dtbo，
-recovery 分区 + BCB 维持开机自启（ColorOS 暂不可达，F.21 线刷包可整体恢复）。
+主项目第四十五节：**fnOS 已在 omnipha 7.3.9 内核上成功启动**（v33 首次上线，v34 干净启动版
+sha `121cca25…`；SSH 100s 开、Web ~4min 开、triminitd 2m38s，与 7.2.2 一致）。
+
+**v25–v32「7.3.9 一挂就死」的真正根因（之前"ext4 mount 冻结"的判断是错的）**：
+
+1. fnOS rootfs 是 Debian usrmerge（`/lib -> usr/lib`）。**7.3.9 的 modules.tar.gz 解包时把 `/lib` 从
+   符号链接顶成了真目录** → `/lib/systemd/systemd` 消失 → `/sbin/init` 悬空 → 挂载成功后
+   `exec chroot … /sbin/init` ENOENT → init 脚本结束 → **PID1 退出 → kernel panic → panic=10 →
+   重启循环**（"卡几十秒再闪 logo"）。之前的 msm.ko / sde-delete / mount 冻结嫌疑全是误判
+   —— mount(ro/noload/rw)、bind、tmpfs、后台 dump 循环在 7.3.9 救援 shell 里逐项实测都正常。
+   修法：`/lib/modules/7.3.9-…` 搬到 `/usr/lib/modules/`，删假 `/lib`，`ln -s usr/lib /lib`。
+   教训：往 fnOS rootfs 解 tar 后必须 `ls -ld /lib /bin /sbin` 查 usrmerge 链接。
+2. v33 曾两次全黑：其重建 cpio 的 padding 算法漏了 110 字节头（`-(len(name))%4` 应为
+   `-(110+len(name))%4`），init 之后条目整体错位 → 内核解包失步。修好后 97 条目全量回验。
+3. 为什么 v32 看起来"死在 mount"：mount 其实成功，随后 chroot ENOENT → panic；
+   **panic 一发生用户态即冻结**，0.5s 后该写的 dump1 永远没写出来，于是 dmesg 定格在
+   `v32: mounting` 后无下文——被判读成 mount 冻结。（`docs/v33-mount-probe.md` 里的 7.3.9
+   ext4 新机制分析仅作背景记录，探针镜像 v33-probe 已作废，无需刷写。）
 
 ### 内核格局（当前）
 
 | 内核 | 状态 |
 |---|---|
-| **K40 7.2.2-alioth（生产中）** | fnOS 运行其上，rootfs modules 开箱即配 |
-| 自研 7.2.0-fnos-findx3 | 曾完整验证（v18/v19/v21），已被 K40 链替代 |
-| omnipha 7.3.9（本仓库 CI） | **升级/参考通道**：编译产物 Image/dtb/modules 全套现成；阶段 4 写 S6E3HC3 面板驱动时，树内有 cph2207 的 panel-amb655x 范式可参考 |
+| **omnipha 7.3.9（现役，v34）** | fnOS 运行其上（v34：7.3.9 Image + v22 DTB(187 stub) + v34 initramfs） |
+| K40 7.2.2-alioth（上一代，保底） | v22~v32 时 fnOS 运行其上；modules 留在 rootfs 可回退 |
+| 自研 7.2.0-fnos-findx3 | 曾完整验证（v18/v19/v21），已退役 |
 
-### 剩余工作（主项目清单）
+### 7.3.9 上的遗留
 
-1. fnos_vol 存储池 Web 初始化（用户操作）
-2. Wi-Fi (QCA6390/ath11k) 实测——固件已在 rootfs 内（ath11k/QCA6390/hw2.0 ✓）
-3. S6E3HC3 面板驱动（屏幕点亮，阶段 4，最大工作量）——**骨架已开工**，见下
+1. remoteproc slpi/cdsp/adsp 全 offline（k40-cdsp 载 `postmarketos/cdsp.mbn` 报 -22，待查：
+   7.2.2 靠 v21 initramfs 「只读挂 sde4 + 符号链接进 /lib/firmware/postmarketos」拉起三核，
+   v34 init 只做 sde 隐藏、没有挂 modem 分区这一步；另注意 k40-scsi-rescan 会把 sde 扫回）
+2. 屏幕/触摸：等 CI build #7 的 **Image（DRM_MSM=y 内建 + S6E3HC3 面板驱动）** 配
+   **带显示节点的 187-stub DTB**。DTS 已就绪：本仓库 `device/sm8250-oppo-findx3.dts`
+   = 主项目现版 839 行 dts + B4 显示改动（diff 仅显示 7 处），按 v22 DTB 同一方式（`-@`）重编即可；
+   rootfs 的 `/usr/lib/modules/7.3.9-*` 需同步换成 build #7 的 modules.tar.gz（内核配置已变）
+3. fnOS 侧 K40 残留服务清理（exim4/libvirtd/winbind/zramswap 等，与 7.2.2 相同）
 
 ### B4 面板驱动骨架（2027-01-01 起）
 
