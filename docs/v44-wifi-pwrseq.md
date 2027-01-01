@@ -172,3 +172,28 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
   `Powered: yes`、`hci0` 为主控制器；`bluetoothctl scan on` 扫到 12 台设备（含
   `DESKTOP-LVUFF4E`、midea 等）；`dmesg` 加载 `qca/htbtfw20.tlv` + `qca/htnv20.bin`，
   `QCA setup on UART is completed`。Wi-Fi 同步自动连接，双 SSH 通道（usb0 + wlp1s0）可用。
+
+## v48 → v49：USB OTG / Host 角色切换打通（DTB-only）
+
+- **F.21 线刷包参考**：`boot.img` DTB `/soc/ssusb@a600000/dwc3@a600000` 为
+  `dr_mode="drd"`、`maximum-speed="super-speed-plus"`、`usb-phy=<&hsphy &ssphy>`；
+  `i2c@884000/fsa4480@42` 提供 `fsa4480,hs-det-gpio`。同平台 K40-fnOS V3.2.0
+  选择 `dr_mode="peripheral"` + `high-speed` + 仅 HS PHY（不走 USB3 SS PHY）。
+- **v48（`dr_mode="otg"` + `role-switch-default-mode="peripheral"`）**：内核报
+  `dwc3 a600000.usb: Configuration mismatch. dr_mode forced to gadget`，角色切换未注册。
+  查 K40 同源 KC 7.3.9 `drivers/usb/dwc3/core.c:96` 与 `drd.c:550`：必须显式带
+  `usb-role-switch;` 布尔属性，否则 `dr_mode=OTG` 被强制回退 gadget。
+- **v49（补 `usb-role-switch;`）**：`v49.dtb` `9f40b0a8fb78a525df9ce1059a9eb0edb9a2e0ec773621a03221f0645519918a`
+  （`tools/patch_usb_otg_dtb.py` 可从 v46.dtb 逐字节复现，195 符号、其余属性全部不变），
+  实机镜像 `findx3-v49-otg.img` `be0351d66356ef5e2192cdaa9edd561b62c21b564b4a4dc18c2c1f9c6d3fea34`。
+  - 默认 `role=device`，`/sys/class/usb_role/a600000.usb-role-switch` 出现，gadget/RNDIS SSH 保住。
+  - 经 Wi-Fi SSH（`192.168.2.125`）写 `host`：`xhci-hcd xhci-hcd.0.auto` 注册 usb1/usb2
+    （`Host supports USB 3.1 Enhanced SuperSpeed`），`/sys/bus/usb/devices/` 出现
+    `usb1`、`usb2` 及 root hub；写回 `device` 后 UDC 与 `usb0` 恢复，双 SSH 通道正常。
+  - 新增 `/usr/local/bin/findx3-usb-role.sh {host|device|show}`。
+- **待实测**：host 模式下 VBUS 供电（原厂 `qcom,typec@1500` 在 smb5 下，主线
+  `qcom,pm8150b-typec` 仍 disabled；需用户插 U 盘/键鼠后确认是否要启用 Type-C/PD
+  与 VBUS supply 的 v50）。
+- **命名说明**：本 v49 是实机 USB OTG 版，与隔壁 `docs/v49-display-candidate.md`
+  的显示侧候选补丁编号独立；实机 v47/v48/v49 镜像为 `os_version@44=0` 版，
+  功能实测正常（隔壁工具已修复该 header 漂移，后续镜像以对齐版为基底）。
