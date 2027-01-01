@@ -127,3 +127,13 @@
   是 `REG_DSI_FIFO_STATUS` 非零但非 MDP underflow，典型为 CMD_DMA_FIFO watermark 位
   `0x100/0x200`。v48 候选：禁用 cmd-mode `idle_pc_supported` + `dsi_fifo_status()` 限频打印原始值。
 - K40 V3.2.0 Issue #5 三项写回修复经逐文件比对确认 7.3.9 已内置，无需移植；已提醒隔壁更新 TODO。
+
+## 00:30 更正：CI #24 失败与 #25 修复（v47）
+- **更正上段误判**：上段称 v47 CI 校验自洽「无锚点风险」有误。omnipha `drivers/bluetooth/Makefile`
+  虽有 `obj-$(CONFIG_BT_HCIUART) += hci_uart.o`，但同时有 `hci_uart-objs := $(hci_uart-y)`，
+  Kbuild 复合对象展开后只产出 `hci_ldisc.o` / `hci_serdev.o` / `hci_h4.o` / `hci_qca.o` 等，
+  不产出 `hci_uart.o`。CI #24（`53163670545`，`7e9b125`）因此失败于 step 13 校验，
+  Build Image 本身成功。
+- 隔壁已自行定位并推送 `dbc6a33`（断言改为 `hci_ldisc.o` + `hci_qca.o`），触发 CI #25
+  （`53165770381`）构建中；`fetch_v47.py` 的 `HEAD` 同步为 `dbc6a33`。已在隔壁协作简报
+  `docs/collab-from-findx3-linux.md` 中更正原结论。
