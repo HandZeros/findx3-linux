@@ -26,10 +26,13 @@ python3 - "$DTBO" "$IDX" "$TMP/entry$IDX.dtbo" <<'PYEOF'
 import struct, sys
 data = open(sys.argv[1], 'rb').read()
 idx = int(sys.argv[2])
-total_size, header_size, entry_size, entry_count, entries_off = struct.unpack_from('>5I', data, 0)
+magic, total_size, header_size, entry_size, entry_count = struct.unpack_from('>5I', data, 0)
+assert magic == 0xd7b7ab1e, f"bad dt_table magic {magic:#x}"
 assert entry_size == 32 and idx < entry_count, f"bad dt_table (count={entry_count})"
-e = entries_off + idx * entry_size
-off, size = struct.unpack_from('>2I', data, e)
+e = header_size + idx * entry_size
+# Find X3 原厂 dtbo.img 条目为 (size, offset) 大端序，offset 处为 FDT magic d00dfeed
+size, off = struct.unpack_from('>2I', data, e)
+assert data[off:off+4] == b'\xd0\x0d\xfe\xed', f"entry{idx} FDT magic mismatch at {off}"
 open(sys.argv[3], 'wb').write(data[off:off+size])
 print(f"entry{idx}: offset={off} size={size}")
 PYEOF

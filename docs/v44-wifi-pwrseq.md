@@ -87,7 +87,30 @@ omnipha 7.3.9 `arch/arm64/configs/defconfig` 中 `CONFIG_PCI_PWRCTRL_GENERIC=m`�
 - CI 校验追加 `CONFIG_PCI_PWRCTRL_PWRSEQ=y` 与
   `test -f "$KD/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.o"`；
 - 已取消基于 `5fcea0e` 的 CI #22（`53155293915`），避免产出无效 v44 镜像或并发占 runner。
-  `fetch_v44.py` 的 `HEAD` 需同步更新为新提交 SHA。
+  `fetch_v44.py` 的 `HEAD` 同步更新为 `34a4633`。
+
+## 23:25 v44 镜像装配：必须用 187-stub DTB，不能用 CI 源码 DTB
+
+CI #23（`53156146606`，head `34a4633`）16m 全绿，Image-v44 `63,158,784 B`
+（`dbb37a6163d92f157c364890b11adf03c8dabc58888ec5a6236f396a0a495638`）。
+但直接拿 CI 产物 `sm8250-oppo-findx3.dtb`（171,910 B，614 符号）做 ABL overlay dry-run 发现：
+stock `dtbo.img` entry27 需要 187 个 `__fixups__` label，CI 源码 DTB **缺 174 个**
+（主线 label 命名与 ColorOS 原厂不同），ABL 套 overlay 会大面积失败，屏幕/触控都会挂。
+
+因此新增 `tools/merge_wifi_dtb.py`：以实机已验证的 `v38.dtb`（187/187 fixup、195 符号、
+B4 显示 + B5 触控）为基底，从 CI 主线 DTB 读取 `qca6390-pmu`（含 10 路 ldo）、
+`pci17cb,1101` `wifi@0`、`wlan_en_active`（`output-high`）、`uart6 bluetooth` 的真值属性，
+重映射 phandle 后合并（新分配 65738–65748，移除占位 `/qca639x` 与两处 `power-domains`），
+保持 `/__symbols__` 195 项、显示/触控链路逐字节不变。
+
+- `v44.dtb`：`146,992 B`，1239 节点、474 phandle、195 符号，**187/187 fixup、缺失 0**，
+  sha256 `d65e4fbb032f22c266b0468aa297b55fe4b64c5051b558167e33c8b08e21bf18`。
+- 顺带修复 `tools/overlay-dryrun.sh` 对 Find X3 原厂 `dtbo.img` 的解析：
+  大端表头 4B magic `0xd7b7ab1e`，条目为 `(size, offset)` 而非 `(offset, size)`。
+- 最终镜像 `C:/FindX3_Backup/k73/v35-display/findx3-v44-wifi.img`：
+  `85,917,696 B`，sha256 `a7e8a7094e7645715226f344ea4c0e4ee917a2e448477b86c4044e327bdd7d06`
+  （header os_version@44 对齐 v39）= `findx3-v39-touch.img` 基底 + CI #23 Image + `v44.dtb`。
+  **离线装配，未刷写**；`fetch_v44.py` 已同步改为先合并再装配，避免覆盖成源码 DTB 版本。
 
 ## 验证步骤
 

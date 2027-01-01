@@ -94,3 +94,19 @@
   `DSI_ERR_STATE_MDP_FIFO_UNDERFLOW`，因此不会触发 `dsi_sw_reset`，与画面正常一致；
   周期触发说明有非 MDP-underflow 的 FIFO 位（overflow 或 watermark）持续置位，
   后续可在 `dsi_fifo_status()` 加限频打印原始寄存器值一次定准。
+
+## 23:25 v44 CI #23 结果与 DTB 装配修正（关键：勿刷源码 DTB 版）
+- CI #23（`53156146606`，head `34a4633`）16m 全绿，Image-v44 `dbb37a61…`（63,158,784 B）。
+  `fetch_v44.py` 先按原逻辑用 CI 源码 DTB（171,910 B，614 符号）装配出
+  `findx3-v44-wifi.img`（`79ab55bd…`），**该版本已作废，勿刷**：overlay dry-run 证实
+  它对 stock dtbo entry27 的 187 个 fixup 缺 174 个 label，ABL 套 overlay 会导致显示/触控失效。
+- 修复 `tools/overlay-dryrun.sh` 解析（magic `0xd7b7ab1e`、条目 `(size, offset)` 大端），
+  新增 `tools/merge_wifi_dtb.py`：以实机已验证的 `v38.dtb`（187/187 fixup、195 符号）为基底
+  合并 CI 主线 DTB 的 `qca6390-pmu` + `pci17cb,1101` `wifi@0` + `output-high` + bluetooth supply，
+  重映射 phandle（新分配 65738–65748），生成 `v44.dtb`（146,992 B，`d65e4fbb…`），
+  overlay dry-run **187/187 fixup、缺失 0**。
+- 已重新装配并**覆写** `C:/FindX3_Backup/k73/v35-display/findx3-v44-wifi.img`
+  （85,917,696 B，sha256 `a7e8a7094e7645715226f344ea4c0e4ee917a2e448477b86c4044e327bdd7d06`），
+  header os_version@44 对齐 v39；`fetch_v44.py` 同步为先合并再装配。仍**未刷写**，
+  待隔壁实机侧刷 `/dev/sde26` 验 `lspci` 出现 `17cb:1101` 与 `wlan0`；失败回退 v43
+  （`8d069962…6d50`）。
