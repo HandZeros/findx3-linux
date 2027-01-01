@@ -118,7 +118,7 @@ jobs:
           test -f "$KD/drivers/bluetooth/hci_ldisc.o" || { echo "::error::hci_uart 未内建"; exit 1; }
           test -f "$KD/drivers/bluetooth/hci_qca.o" || { echo "::error::hci_qca 未内建"; exit 1; }
           grep -q '^CONFIG_VIDEO_QCOM_VENUS=y$' "$KD/.config" || { echo "::error::Venus 转码驱动未内建"; exit 1; }
-          test -f "$KD/drivers/media/platform/qcom/venus/venus-core.o" || { echo "::error::venus-core 未内建"; exit 1; }
+          test -f "$KD/drivers/media/platform/qcom/venus/core.o" || { echo "::error::venus core.o 未内建"; exit 1; }
           grep -q 'dpu_enc->idle_pc_supported = false;' "$KD/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c" || { echo "::error::显示 idle_pc 补丁未生效"; exit 1; }
           echo "panel + display(idle_pc off) + evdev + touch (v43) + wifi pwrseq + bluetooth + venus built into Image OK"
 
