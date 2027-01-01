@@ -153,10 +153,11 @@ def main():
     # 6) 合并 pcieport0/wifi@0
     clone(M[WIFI], A["/soc@0/pcie@1c00000/pcie@0"], ph_map)
 
-    # 7) 更新 uart6 bluetooth 的 PMU 输出 supply（保留基底 pinctrl 与 enable-gpios）
+    # 7) 更新 uart6 bluetooth 的 PMU 输出 supply（保留基底 pinctrl；
+    #    删除 enable-gpios，避免与 qca6390-pmu 的 bt-enable-gpios 争抢 tlmm21）
     bt = A[BT]
     for k in list(bt.props):
-        if k.endswith("-supply"):
+        if k.endswith("-supply") or k == "enable-gpios":
             del bt.props[k]
     for k, v in M[BT].props.items():
         if k.endswith("-supply"):
@@ -175,6 +176,7 @@ def main():
     assert "output-high" in check[WLAN_STATE].props and "output-low" not in check[WLAN_STATE].props
     assert OLD_QCA639X not in check
     assert "power-domains" not in check[PCIE0_PHY].props and "power-domains" not in check[BT].props
+    assert "enable-gpios" not in check[BT].props
     # 显示/触控链路保持
     assert check["/soc@0/display-subsystem@ae00000/dsi@ae94000/panel@0"].cells("reset-gpios")[2] == 0
     i2c13 = "/soc@0/geniqup@ac0000/i2c@a94000"

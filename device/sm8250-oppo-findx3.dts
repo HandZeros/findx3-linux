@@ -270,7 +270,9 @@
 
 		vddio-supply = <&vreg_s4a_1p8>;
 		vddaon-supply = <&vreg_s6a_0p95>;
-		vddpmu-supply = <&vreg_s2f_0p95>;
+		/* Find X3 cmd-db has no "smpf2" entry (PMIC-f RPMh regs do not probe),
+		 * so route VDD_PMU to the proven 0.95V pm8150-s6 rail. */
+		vddpmu-supply = <&vreg_s6a_0p95>;
 		vddrfa0p95-supply = <&vreg_s6a_0p95>;
 		vddrfa1p3-supply = <&vreg_s8c_1p3>;
 		vddrfa1p9-supply = <&vreg_s5a_1p9>;
@@ -969,7 +971,7 @@
 	};
 };
 
-/* QCA6390 蓝牙（UART6 + bt_en tlmm21，与 qca6390-pmu 共用上电时序） */
+/* QCA6390 蓝牙（UART6；bt_en tlmm21 由 qca6390-pmu 独占，避免 GPIO 重复申请） */
 &uart6 {
 	status = "okay";
 
@@ -985,7 +987,6 @@
 		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
 		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
 		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
-		enable-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
 	};
 };
 
