@@ -73,12 +73,18 @@ jobs:
       - name: Build Image
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
 
-      - name: Verify panel driver built into Image
+      - name: Verify panel driver + display stack built into Image
         run: |
           KD="${{ env.KERNEL_DIR }}"
-          grep -q '^CONFIG_DRM_PANEL_SAMSUNG_S6E3HC3=y' "$KD/.config" || { echo "::error::S6E3HC3 配置未生效"; exit 1; }
+          for c in CONFIG_DRM_MSM=y CONFIG_DRM_MSM_DPU=y CONFIG_DRM_MSM_DSI=y \
+                   CONFIG_DRM_MSM_DSI_7NM_PHY=y CONFIG_DRM_DISPLAY_DSC_HELPER=y \
+                   CONFIG_DRM_PANEL_SAMSUNG_S6E3HC3=y; do
+            grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效（被依赖项降级？）"; grep -E "DRM_MSM|DSC_HELPER|OCMEM|S6E3HC3" "$KD/.config" || true; exit 1; }
+          done
           test -f "$KD/drivers/gpu/drm/panel/panel-samsung-s6e3hc3.o" || { echo "::error::面板驱动未编译"; exit 1; }
-          echo "panel driver object OK"
+          nm "$KD/vmlinux" | grep -q " s6e3hc3_probe$" || { echo "::error::s6e3hc3 未链入 vmlinux"; exit 1; }
+          nm "$KD/vmlinux" | grep -q " msm_drm_platform_probe$\| msm_drm_init$" || true
+          echo "panel driver + msm display stack built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         run: |

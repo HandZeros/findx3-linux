@@ -50,12 +50,20 @@ DSC 命令模式 DSI 面板写主线驱动。本文件记录骨架的硬件事�
 
 ### 2.3 defconfig `kernel-configs/findx3_defconfig`
 - 新增 `CONFIG_DRM_PANEL_SAMSUNG_S6E3HC3=y`。
+- **`# CONFIG_QCOM_OCMEM is not set`**（关键修复，2027-01-01 构建 #6 失败后定位）：
+  `QCOM_OCMEM` 在 `ARCH_QCOM` 上 `default m`，而 `DRM_MSM` 的依赖写作
+  `depends on QCOM_OCMEM || QCOM_OCMEM=n`，OCMEM=m 时该表达式为 m，于是
+  `CONFIG_DRM_MSM=y` 被 kconfig 静默降级为 `=m`（构建 #4 日志里 `LD [M] .../msm.ko` 可证）——
+  **CI 的 Image 一直不含内置 msm 显示栈**，面板驱动以 `=y` 链接时报
+  `undefined reference to drm_dsc_pps_payload_pack`（该符号在 drm_display_helper 模块里）。
+  关掉 OCMEM 后 `DRM_MSM/DPU/DSI/DSI_7NM_PHY/DRM_DISPLAY_DSC_HELPER` 全部为 `=y` 进 Image。
 
 ### 2.4 CI `.github/workflows/build.yml`
-- 新增 “Inject Find X3 panel driver” 步骤：把驱动拷进 `drivers/gpu/drm/panel/` 并幂等追加
-  Kconfig/Makefile 条目（Kconfig 条目插在 `endmenu` 之前）。
-- 新增两道校验：dtb 反编译必须含 `samsung,s6e3hc3` 与 `reset-gpios`；内核编译后必须生成
-  `panel-samsung-s6e3hc3.o` 且 `.config` 里符号为 `=y`。
+- 新增 “Inject Find X3 panel driver” 步骤：调用 `scripts/inject-panel.sh`，把驱动拷进
+  `drivers/gpu/drm/panel/` 并幂等追加 Kconfig/Makefile 条目（Kconfig 条目插在 `endmenu` 之前）。
+- 新增两道校验：dtb 反编译必须含 `samsung,s6e3hc3` 与 `reset-gpios`；内核编译后必须满足
+  `CONFIG_DRM_MSM/DPU/DSI/DSI_7NM_PHY/DRM_DISPLAY_DSC_HELPER/S6E3HC3` 全为 `=y`、
+  `panel-samsung-s6e3hc3.o` 存在、`vmlinux` 里有 `s6e3hc3_probe`。
 
 ## 3. 上板验证清单（待主项目/你授权后）
 
