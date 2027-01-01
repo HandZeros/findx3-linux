@@ -135,5 +135,13 @@
   不产出 `hci_uart.o`。CI #24（`53163670545`，`7e9b125`）因此失败于 step 13 校验，
   Build Image 本身成功。
 - 隔壁已自行定位并推送 `dbc6a33`（断言改为 `hci_ldisc.o` + `hci_qca.o`），触发 CI #25
-  （`53165770381`）构建中；`fetch_v47.py` 的 `HEAD` 同步为 `dbc6a33`。已在隔壁协作简报
+  （`53165770381`）全绿；`fetch_v47.py` 的 `HEAD` 同步为 `dbc6a33`。已在隔壁协作简报
   `docs/collab-from-findx3-linux.md` 中更正原结论。
+- **v47 出包与 header 对齐（00:45）**：`Image-v47` `8f3f4b41…`，`v46.dtb` `c1626b7a…`。
+  `fetch_v47.py` 首版装配出 `64dfec14…750e`，但 `assemble_boot_img.py` 把 base 的
+  `os_version@44=0x00000010` 解码重编码成 `0`，造成 header 漂移。已在刷写前把 `[44:48]`
+  对齐回 v46 的值，最终 `findx3-v47-bt.img`（87,097,344 B）SHA256
+  **`d54388b752226604b55d924a6acc0bba83527cc88bbe6b711c4e887929fc8e05`**，
+  kernel/DTB/cmdline 往返校验通过；已更新 `manifest-v47.json` 与隔壁协作简报。
+- **工具根治**：`tools/assemble_boot_img.py` 新增保留 `os_ver_raw`，mkbootimg 后覆写
+  `[44:48]` 并断言，避免 v48+ 再漂移；复跑工具输出与手动对齐结果逐字节一致。

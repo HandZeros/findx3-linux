@@ -48,6 +48,7 @@ def split(img):
         recovery_dtbo=d[o_x:o_x + rdsz],
         dtb=d[o_d:o_d + dtbsz],
         cmdline=d[64:64 + 512].split(b"\0")[0].decode(),
+        os_ver_raw=os_ver_raw,
         os_version=f"{major}.{minor}.{patch}",
         os_patch_level=f"{year}-{month:02d}",
         offsets=(o_k, o_r, o_x, o_d),
@@ -104,7 +105,16 @@ def main():
         tmp_rd.unlink(missing_ok=True)
         tmp_dtbo.unlink(missing_ok=True)
 
+    # mkbootimg re-encodes os_version/patch_level from the decoded fields;
+    # for non-standard values (e.g. 0x00000010) that collapses to 0. Keep the
+    # exact base header word so the output stays byte-identical to the proven
+    # image outside the swapped kernel/DTB segments.
+    b = bytearray(out.read_bytes())
+    b[44:48] = struct.pack("<I", base["os_ver_raw"])
+    out.write_bytes(b)
+
     b = out.read_bytes()
+    assert u32(b, 44) == base["os_ver_raw"], "os_version@44 mismatch"
     ps = base["page"]
     o_r = pg(ps + len(kernel), ps)
     o_x = pg(o_r + len(ramdisk), ps)
