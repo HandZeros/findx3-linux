@@ -92,8 +92,9 @@ jobs:
           for c in CONFIG_INPUT_EVDEV=y CONFIG_TOUCHSCREEN_S6SY761=y CONFIG_TOUCHSCREEN_SYNAPTICS_S3908=y; do
             grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效"; exit 1; }
           done
-          nm "$KD/vmlinux" | grep -q " tcm_set_report_config$" || { echo "::error::s3908 报告配置修复未链入 vmlinux"; exit 1; }
-          echo "panel driver + msm display stack + evdev + touch drivers built into Image OK"
+          grep -q 'u8 tail;' "$KD/drivers/input/touchscreen/synaptics_s3908.c" || { echo "::error::s3908 12-byte point 补丁未生效"; exit 1; }
+          nm "$KD/vmlinux" | grep -q " tcm_handle_touch_report$" || { echo "::error::s3908 报告解析未链入 vmlinux"; exit 1; }
+          echo "panel driver + msm display stack + evdev + touch drivers (12-byte point) built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         run: |

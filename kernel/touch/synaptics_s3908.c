@@ -52,13 +52,6 @@
  */
 #define TCM_GET_APPLICATION_INFO		0x20
 
-/* Force the firmware into the report layout parsed by tcm_handle_touch_report().
- * OPPO Find X3 ships a different default report config than OnePlus 8T, which
- * made (len - 3) % sizeof(struct tcm_report_point) fail on every IRQ.
- */
-#define TCM_GET_TOUCH_REPORT_CONFIG		0x25
-#define TCM_SET_TOUCH_REPORT_CONFIG		0x26
-
 #define MODE_APPLICATION			0x01
 
 #define APP_STATUS_OK				0x00
@@ -218,67 +211,6 @@ static int tcm_read_message(struct tcm_data *tcm, u8 cmd, void *buf, size_t leng
 	return 0;
 }
 
-/* TLV report config matching struct tcm_report_point (11 bytes/point) exactly:
- * FPS(8) + FOREACH_ACTIVE_OBJECT + [unknown(8) + buttons(1) + pad(7) +
- * idx(4) + class(4) + x(12) + y(12) + z(8) + width_x(8) + width_y(8) +
- * tx(8) + rx(8)] * N + FOREACH_END + END, i.e. payload = 1 + 11 * N.
- */
-static const u8 tcm_default_report_config[] = {
-	0x11, 0x08,	/* TOUCH_FRAME_RATE (8 bits) */
-	0x01,		/* TOUCH_FOREACH_ACTIVE_OBJECT */
-	0x1e, 0x08,	/* UNKNOWN (8 bits) */
-	0x0f, 0x01,	/* TOUCH_0D_BUTTONS_STATE (1 bit) */
-	0x04, 0x01,	/* TOUCH_PAD_TO_NEXT_BYTE (7 bits) */
-	0x06, 0x04,	/* TOUCH_OBJECT_N_INDEX (4 bits) */
-	0x07, 0x04,	/* TOUCH_OBJECT_N_CLASSIFICATION (4 bits) */
-	0x08, 0x0c,	/* TOUCH_OBJECT_N_X_POSITION (12 bits) */
-	0x09, 0x0c,	/* TOUCH_OBJECT_N_Y_POSITION (12 bits) */
-	0x0a, 0x08,	/* TOUCH_OBJECT_N_Z (8 bits) */
-	0x0b, 0x08,	/* TOUCH_OBJECT_N_X_WIDTH (8 bits) */
-	0x0c, 0x08,	/* TOUCH_OBJECT_N_Y_WIDTH (8 bits) */
-	0x0d, 0x08,	/* TOUCH_OBJECT_N_TX_POSITION_TIXELS (8 bits) */
-	0x0e, 0x08,	/* TOUCH_OBJECT_N_RX_POSITION_TIXELS (8 bits) */
-	0x03,		/* TOUCH_FOREACH_END */
-	0x00,		/* TOUCH_END */
-};
-
-int tcm_set_report_config(struct tcm_data *tcm)
-{
-	struct {
-		u8 cmd;
-		__le16 length;
-		u8 data[sizeof(tcm_default_report_config)];
-	} __packed req = {
-		.cmd = TCM_SET_TOUCH_REPORT_CONFIG,
-		.length = cpu_to_le16(sizeof(tcm_default_report_config)),
-	};
-	struct i2c_msg msg;
-	struct tcm_message_header *hdr;
-	int ret;
-
-	memcpy(req.data, tcm_default_report_config, sizeof(req.data));
-
-	reinit_completion(&tcm->response);
-
-	msg.addr = tcm->client->addr;
-	msg.flags = 0;
-	msg.len = sizeof(req);
-	msg.buf = (u8 *)&req;
-	ret = i2c_transfer(tcm->client->adapter, &msg, 1);
-	if (ret != 1)
-		return ret < 0 ? ret : -EIO;
-
-	ret = wait_for_completion_timeout(&tcm->response, msecs_to_jiffies(1000));
-	if (ret == 0)
-		return -ETIMEDOUT;
-
-	hdr = (struct tcm_message_header *)tcm->buf;
-	if (hdr->code != REPORT_OK)
-		return -EIO;
-
-	return 0;
-}
-
 static void tcm_power_off(void *data)
 {
 	struct tcm_data *tcm = data;
@@ -334,6 +266,13 @@ static void tcm_input_close(struct input_dev *dev)
  * use it to parse the reports dynamically.
  */
 
+/* OPPO Find X3 (PEDM00) ships a 12-byte point layout, one byte longer than
+ * the OnePlus 8T default used upstream. On-device capture (v38, 5203 frames)
+ * shows: a5 11 <len:le16> + payload[0]=FPS + 12 bytes per active touch,
+ * i.e. len = 1 + 12 * N. The first 11 bytes match the upstream struct below
+ * (b2..b5 = idx/class/x/y le32), with an extra trailing byte per point.
+ * Multi-touch frames confirm 12-byte stepping: b0 = 0x10, 0x11, ..., 0x15.
+ */
 struct tcm_report_point {
 	u8 unknown;
 	u8 buttons;
@@ -347,6 +286,7 @@ struct tcm_report_point {
 	u8 width_y;
 	u8 tx;
 	u8 rx;
+	u8 tail;
 } __packed;
 
 static int tcm_handle_touch_report(struct tcm_data *tcm, const char *buf, size_t len)
@@ -356,11 +296,14 @@ static int tcm_handle_touch_report(struct tcm_data *tcm, const char *buf, size_t
 	if (!tcm->input)
 		return 0;
 
+	if (len < sizeof(struct tcm_message_header) + 1)
+		return 0;
+
 	buf += sizeof(struct tcm_message_header);
 	len -= sizeof(struct tcm_message_header);
 
 	dev_dbg(&tcm->client->dev, "touch report len %zu\n", len);
-	if (len < 1 || (len - 1) % sizeof(*point)) {
+	if ((len - 1) % sizeof(*point)) {
 		static unsigned int bad_report_dumps;
 
 		dev_err(&tcm->client->dev, "invalid touch report length %zu\n", len);
@@ -509,23 +452,6 @@ static int tcm_hw_init(struct tcm_data *tcm, u16 *max_x, u16 *max_y)
 
 	*max_x = le16_to_cpu(app_info.max_x);
 	*max_y = le16_to_cpu(app_info.max_y);
-
-	/* Stop automatic reports while switching the report layout, then force
-	 * the known-good layout. If the firmware rejects it, keep probing so the
-	 * device still shows up and the mismatch dump can be collected.
-	 */
-	i2c_smbus_write_byte(tcm->client, TCM_DISABLE_REPORT);
-	/* Dump the firmware default report config once for protocol verification. */
-	ret = tcm_read_message(tcm, TCM_GET_TOUCH_REPORT_CONFIG, NULL, 0);
-	if (!ret)
-		print_hex_dump_bytes("touch report config: ", DUMP_PREFIX_OFFSET,
-				     tcm->buf, min(tcm->buf_size, 64));
-	ret = tcm_set_report_config(tcm);
-	if (ret)
-		dev_warn(&tcm->client->dev,
-			 "failed to set touch report config: %d (using firmware default)\n", ret);
-	else
-		dev_info(&tcm->client->dev, "touch report config set to 11-byte point layout\n");
 
 	return 0;
 }
