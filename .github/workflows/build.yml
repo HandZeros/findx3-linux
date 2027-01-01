@@ -47,6 +47,9 @@ jobs:
       - name: Inject Find X3 panel driver (Samsung S6E3HC3)
         run: bash scripts/inject-panel.sh "${{ env.KERNEL_DIR }}"
 
+      - name: Inject Find X3 Synaptics S3908 report-config fix
+        run: bash scripts/inject-touch.sh "${{ env.KERNEL_DIR }}"
+
       - name: Configure
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- findx3_defconfig
 
@@ -86,10 +89,11 @@ jobs:
           test -f "$KD/drivers/gpu/drm/panel/panel-samsung-s6e3hc3.o" || { echo "::error::面板驱动未编译"; exit 1; }
           nm "$KD/vmlinux" | grep -q " s6e3hc3_probe$" || { echo "::error::s6e3hc3 未链入 vmlinux"; exit 1; }
           nm "$KD/vmlinux" | grep -q " msm_drm_platform_probe$\| msm_drm_init$" || true
-          for c in CONFIG_TOUCHSCREEN_S6SY761=y CONFIG_TOUCHSCREEN_SYNAPTICS_S3908=y; do
+          for c in CONFIG_INPUT_EVDEV=y CONFIG_TOUCHSCREEN_S6SY761=y CONFIG_TOUCHSCREEN_SYNAPTICS_S3908=y; do
             grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效"; exit 1; }
           done
-          echo "panel driver + msm display stack + touch drivers built into Image OK"
+          nm "$KD/vmlinux" | grep -q " tcm_set_report_config$" || { echo "::error::s3908 报告配置修复未链入 vmlinux"; exit 1; }
+          echo "panel driver + msm display stack + evdev + touch drivers built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         run: |
