@@ -211,3 +211,11 @@
   `qcom_pas.c`、`qcom_scm.c`：SM8250 的 `qcom_pas_data`、`use_tzmem`、`init_image2`、
   `prepare_and_auth_reset` 完全一致，无 7.3.9 PAS 回归；-22 更可能是实机 rootfs
   固件路径/软链或 TZ metadata 拒绝，已在隔壁协作简报 §10 给出实机核对命令。
+
+## 01:41 v50 出包离线复核
+- CI #27 `3717681` 全绿，step 14 确认 `CONFIG_VIDEO_QCOM_VENUS=y` + `core.o`、
+  `dpu_enc->idle_pc_supported = false;` 均已生效。
+- `findx3-v50-venus-display.img` 87,429,120 B，sha256
+  `f60c5342e2e42556b300123b7f28beb5a19955a1d7546a829ee3938df8e32210`，
+  `os_version@44=0x10`；往返校验 kernel=`Image-v50`、dtb=`v49.dtb`（187/187 fixup）、
+  ramdisk/recovery_dtbo/cmdline 与 v49 一致；DTB 零变动，可放心交隔壁实机验证。
