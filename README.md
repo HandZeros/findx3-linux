@@ -47,32 +47,27 @@ docs/                            # params-from-dtbo.md（参数提取记录）�
 - CI 的 `-@` 符号表措施保留：它不是本路阻断点，但属于正确卫生，后续主线 DTS 套
   stock dtbo 的场景仍然需要。
 
-## 里程碑（2027-01-01 00:00 更新）
+## 🏁 里程碑（2027-01-01 12:30）：fnOS 已在 Find X3 上线运行
 
-**主线内核已在真机完整跑通**（主项目 bring-up-log 第二十八/二十九节）：
+主项目第二十九~三十七节：分区（fnos_root 24G + fnos_vol 201.6G）→ K40-fnOS V3.1.0
+rootfs 部署 → **fnOS 完整启动：SSH :22 + Web :5666 中文登录页在线**，品牌已改写为
+findx3。引导链 = K40 内核 Linux 7.2.2-alioth + 自研 Find X3 DTB + 原厂 recovery_dtbo，
+recovery 分区 + BCB 维持开机自启（ColorOS 暂不可达，F.21 线刷包可整体恢复）。
 
-- v17：主线 7.2.0 内核 + **原厂 4.19 DTB** → 死。证明主线内核必须配主线 DTB。
-- **v18：主线 7.2.0 内核 + 自研主线 DTB + v16 initramfs + 原厂 recovery_dtbo → 完整跑通**：
-  COM5 ACM shell、UFS 全枚举（sda1..sda11）、8GB 内存正确、RNDIS 172.16.42.1 在线、
-  ABL 选中自研 DTB（dtb_idx=0）。DTB 修正参数取自本仓库 `docs/params-from-dtbo.md`。
-- **v19（当前基准）**：修复 ramoops 重复注册（-EEXIST），pstore 可用，8 核在线、
-  cpufreq 工作、gadget acm+rndis 正常、devtmpfs 在（misc 可写）。复位 13s 出 RNDIS+ACM。
-- v17→v18 的唯一差别就是 DTB；overlay stub 符号注入路线确认有效。
+### 内核格局（当前）
 
-### 遗留问题（优先级序，来自主项目盘点）
+| 内核 | 状态 |
+|---|---|
+| **K40 7.2.2-alioth（生产中）** | fnOS 运行其上，rootfs modules 开箱即配 |
+| 自研 7.2.0-fnos-findx3 | 曾完整验证（v18/v19/v21），已被 K40 链替代 |
+| omnipha 7.3.9（本仓库 CI） | **升级/参考通道**：编译产物 Image/dtb/modules 全套现成；阶段 4 写 S6E3HC3 面板驱动时，树内有 cph2207 的 panel-amb655x 范式可参考 |
 
-1. 显示 -110：S6E3HC3 面板驱动未写（最大工作量项）
-2. remoteproc 固件缺失：adsp/cdsp/slpi .mbn 需从原厂 vendor 分区提取
-3. wlan/bt 节点缺失：芯片待确认后补 DTS
-4. simple-framebuffer -ENOMEM：cont_splash 保留属性需按原厂核对
-5. PMIC/SPMI -5：只影响 PMIC 型号识别，供电正常
-6. cpufreq-dt -17：备用驱动注册冲突，qcom-cpufreq-hw 实际工作
+### 剩余工作（主项目清单）
 
-### CI 的下一阶段角色
-
-- **modules.tar.gz 已加入产物**（rootfs 写入 /lib/modules 用）
-- 主项目进入 rootfs 阶段（B8：userdata 拆 fnos_root + fnos_vol）后，若试用 7.3.9 基线，
-  本仓库的 Image/dtb/modules 三件套可直接组装进 p10 模板镜像
+1. fnos_vol 存储池 Web 初始化（用户操作）
+2. Wi-Fi (QCA6390/ath11k) 实测——固件已在 rootfs 内（ath11k/QCA6390/hw2.0 ✓）
+3. S6E3HC3 面板驱动（屏幕点亮，阶段 4，最大工作量）
+4. K40 特有服务裁剪（FT8756 触摸/CS35L41 功放等残留日志）
 
 ## 风险红线（与主项目一致）
 
