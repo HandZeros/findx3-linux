@@ -96,3 +96,47 @@ mount -t ext4 -o rw /dev/sda11 /mnt/t; echo rc=$?
 
 判定逻辑同第 3 节表格。注意：shell 是交互式，若怕丢现场，先把每步结果
 `echo ... > /mnt/log` 外加 `dd if=/mnt/log of=/dev/sda12 bs=4096 seek=8 conv=notrunc; sync`。
+
+## 5. 关键观察：一直挂不上可能是因为 fs 从来没干净过
+
+7.2.2（v22）跑 fnOS 之后每次都是 9008 强刷/复位，**从未正常 umount 关机**
+→ fnos_root 的日志一直是 dirty（有未提交事务，挂载时必须 journal replay）。
+7.3.9 死掉的那一步恰好落在 rw 挂载的恢复路径候选上。
+
+### 5.1 零刷入验证（当前若仍在 v24 的 7.2.2 救援 shell 里，可直接做）
+
+```sh
+# 1) 让 7.2.2 重放日志并把 fs 干净卸载
+mount -t ext4 -o rw /dev/sda11 /mnt/fnos; echo mount rc=$?
+ls /mnt/fnos | head -5
+sync
+umount /mnt/fnos; echo umount rc=$?
+# 2) 顺手把 fnos_root 超级块带出来解码（1024B，base64 约 1.4KB）
+dd if=/dev/sda11 bs=1024 skip=1 count=1 2>/dev/null | busybox base64
+```
+
+- 第 1 步成功走完 = fs 现在 clean（`needs_recovery=0`）。
+- 随后刷 v33 探针（或任何 7.3.9 镜像）：
+  - **S7 rw 挂载变成 rc=0** → 实锤 7.3.9 的 **journal replay / 恢复路径** 有 bug；
+    干净 fs 可以进 fnOS（下一步：直接用 7.3.9 正常镜像启动验证；长期办法是正常关机保持 clean，或上报 / 修 replay 路径）
+  - **S7 仍死** → 不是日志恢复，回看 S5/S6：若 ro 就死则是 ext4 fill_super/读路径；若 ro 过、noload 过、rw 死，则是孤儿清理/配额/写路径
+- 第 2 步的 base64 贴出来即可用 `python3 -c` 解码成 sb.bin，用 `tools/extract_probe.py` 的思路解特性
+  （重点看：orphan_file / metadata_csum_seed / fast_commit / quota / orphan_present / needs_recovery）
+
+### 5.2 若 fs 上确实有 orphan_file / 大量孤儿
+
+7.3.9 新引入的 `ext4_put_ea_inode`（延迟 iput，`s_ea_inode_work` 延迟工作）、
+`mmb`（挂 inode address_space 的 metadata buffer 跟踪，`ext4_handle_dirty_metadata`）
+和 `s_writepages_rwsem`，代码里自带多条 "mount 期间 !SB_ACTIVE 时 iput →
+write_inode_now → s_writepages_rwsem 与活动 jbd2 handle 死锁" 的修复注释；
+说明这条路径在 7.3.x 里是刚改过、还在冒死锁的阶段。
+若 5.1 证明是恢复路径问题，优先怀疑点就是这里（replay / orphan 清理期间某个
+iput / write_inode_now 落到 s_writepages_rwsem 上）。
+
+## 6. 判定表（合并 5.1 之后）
+
+| 清日志后 S7 | S5(ro) | 结论 |
+|---|---|---|
+| 过 | 过 | journal replay 路径 bug；干净 fs 可用 7.3.9；后续：正常关机 + 报 bug |
+| 死 | 过 | 非恢复路径，rw 专属路径；看 S6 (ro,noload) 与孤儿/配额 |
+| 死 | 死 | fill_super 读路径或更底层（对照 S1/S3/S4 结果） |
