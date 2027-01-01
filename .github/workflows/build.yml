@@ -68,7 +68,9 @@ jobs:
           dtc -I dtb -O dts out/sm8250-oppo-findx3.dtb > out/findx3.dts.decompiled
           grep -q 'samsung,s6e3hc3' out/findx3.dts.decompiled || { echo "::error::panel 节点未编进 dtb"; exit 1; }
           grep -q 'reset-gpios' out/findx3.dts.decompiled || { echo "::error::panel reset-gpios 缺失"; exit 1; }
-          echo "panel node OK"
+          grep -q 'samsung,s6sy761' out/findx3.dts.decompiled || { echo "::error::s6sy761 触控节点缺失"; exit 1; }
+          grep -q 'syna,s3908' out/findx3.dts.decompiled || { echo "::error::s3908 触控节点缺失"; exit 1; }
+          echo "panel + touch nodes OK"
 
       - name: Build Image
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
@@ -84,7 +86,10 @@ jobs:
           test -f "$KD/drivers/gpu/drm/panel/panel-samsung-s6e3hc3.o" || { echo "::error::面板驱动未编译"; exit 1; }
           nm "$KD/vmlinux" | grep -q " s6e3hc3_probe$" || { echo "::error::s6e3hc3 未链入 vmlinux"; exit 1; }
           nm "$KD/vmlinux" | grep -q " msm_drm_platform_probe$\| msm_drm_init$" || true
-          echo "panel driver + msm display stack built into Image OK"
+          for c in CONFIG_TOUCHSCREEN_S6SY761=y CONFIG_TOUCHSCREEN_SYNAPTICS_S3908=y; do
+            grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效"; exit 1; }
+          done
+          echo "panel driver + msm display stack + touch drivers built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         run: |

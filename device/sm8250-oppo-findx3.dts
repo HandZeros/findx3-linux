@@ -849,8 +849,16 @@
 		bias-pull-down;
 	};
 
+	/* 触控：INT=GPIO39、RST=GPIO38，分离两组 state 匹配原厂 ts_int_active / ts_reset_active */
 	ts_int_active: ts-int-active-state {
-		pins = "gpio38", "gpio39";
+		pins = "gpio39";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	ts_reset_active: ts-reset-active-state {
+		pins = "gpio38";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-up;
@@ -861,6 +869,50 @@
 		function = "gpio";
 		drive-strength = <0x02>;
 		bias-pull-down;
+	};
+};
+
+/* 触控：原厂 DTBO entry27 fragment@66 的 target=qupv3_se13_i2c，即主线 i2c13@a94000。
+ * Find X3 存在两家触控供应商（随屏幕批次）：S6SY791 @0x48（sec-s6sy791）与
+ * Synaptics S3908 @0x4B（synaptics-s3908）；共用 IRQ=GPIO39、RST=GPIO38、
+ * vdd=pm8150_l13(3.0V → vreg_l13a_ts_3p0)、vcc/avdd=pm8150a_l1(1.8V → vreg_l1c_1p8)。
+ * 两个节点并存，内核按 I2C 地址探测实际焊接的那颗（另一颗 probe 失败不影响系统）。 */
+&i2c13 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touchscreen@48 {
+		compatible = "samsung,s6sy761";
+		reg = <0x48>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <0x27 0x2008>;
+
+		vdd-supply = <&vreg_l13a_ts_3p0>;
+		avdd-supply = <&vreg_l1c_1p8>;
+
+		touchscreen-size-x = <1440>;
+		touchscreen-size-y = <3216>;
+
+		pinctrl-names = "default", "suspend";
+		pinctrl-0 = <&ts_int_active>;
+		pinctrl-1 = <&ts_rst_suspend>;
+	};
+
+	touchscreen@4b {
+		compatible = "syna,s3908";
+		reg = <0x4b>;
+		interrupts-extended = <&tlmm 39 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+
+		vdd-supply = <&vreg_l13a_ts_3p0>;
+		vcc-supply = <&vreg_l1c_1p8>;
+
+		touchscreen-size-x = <1440>;
+		touchscreen-size-y = <3216>;
+
+		pinctrl-names = "default", "suspend";
+		pinctrl-0 = <&ts_int_active &ts_reset_active>;
+		pinctrl-1 = <&ts_rst_suspend>;
 	};
 };
 
