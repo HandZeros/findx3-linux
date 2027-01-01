@@ -1015,7 +1015,13 @@
 };
 
 &usb_1_dwc3 {
-	dr_mode = "peripheral";
+	/* v49: OTG role switch, default peripheral keeps gadget/RNDIS SSH alive.
+	 * KC 7.3.9 dwc3/core.c forces dr_mode back to gadget unless the
+	 * 'usb-role-switch' boolean property is present. Switching to 'host'
+	 * via /sys/class/usb_role/a600000.usb-role-switch/role registers xHCI. */
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
 	maximum-speed = "high-speed";
 	/* Remove USB3 phy */
 	phys = <&usb_1_hsphy>;
