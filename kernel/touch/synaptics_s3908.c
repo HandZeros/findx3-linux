@@ -275,7 +275,7 @@ static void tcm_input_close(struct input_dev *dev)
  * gives idx = b0 & 0xf and class = b0 >> 4 (1). b1..b2 and b3..b4 are FULL
  * little-endian 16-bit X/Y coordinates in panel space (4x the 1440x3216
  * display, i.e. 5760x12864; stock dtbo uses the same 4-5x panel-coordinate
- * convention). The previous v42 code masked them with & 0xfff, discarding
+ * convention). The previous v42 code masked them down to 12 bits, discarding
  * X/Y bits 12..15: center touches (~2880,6432) folded to (~2880,2288) and
  * right/bottom touches wrapped around, which looked like palm ghosts and made
  * calibration impossible.
