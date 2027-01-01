@@ -219,3 +219,10 @@
   `f60c5342e2e42556b300123b7f28beb5a19955a1d7546a829ee3938df8e32210`，
   `os_version@44=0x10`；往返校验 kernel=`Image-v50`、dtb=`v49.dtb`（187/187 fixup）、
   ramdisk/recovery_dtbo/cmdline 与 v49 一致；DTB 零变动，可放心交隔壁实机验证。
+
+## 01:50 Venus 原厂固件提取（v50 `-22` 根因闭环）
+- 从 F.21 `modem.img`（FAT16 `image/`）提取 Find X3 原厂 Venus 分段 MDT 固件 13 文件，
+  就绪于 `C:/FindX3_Backup/firmware/device_firmware/venus-staging/`（含 `SHA256SUMS.txt`）。
+- 内核 `mdt_loader.c:84` 把 `fw_name` 末 3 字符替换为 `b%02d`，因此 `venus.mdt` 需以
+  `postmarketos/venus.mbn` 名放置，配合 `venus.b00..b10,b19`；ELF 程序头 20 段与各分段
+  `p_filesz` 已逐一核对吻合。隔壁协作简报 §12 给出上板步骤。
