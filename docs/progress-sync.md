@@ -310,3 +310,11 @@
   （Wi-Fi pcie0、modem pcie2 不受影响）。
 - 提出 NFC 无 ACK 的供电推断（主线 regulator late cleanup 关闭 ABL 打开的 LDO）及
   验证路径（regulator_summary → 候选 LDO regulator-always-on）；已写协作简报 §21。
+
+## 18:55 P2 摄像头 sensor 离线盘点
+- 新增 `docs/p2-camera-sensor-inventory.md`：扫描 11.19 GB vendor.img 得到
+  com.qti.sensor libs（imx615/s5k3m5/imx616/imx766）与 camera_unit_config 字符串
+  （gc5035/imx615/imx766/imx766_uw 等）；结合官方规格推断 BOM 为
+  IMX766×2 + S5K3M5 + GC5035 + IMX615。
+- 主线 pin 已有 s5k3m5.c / gc5035.c，缺 imx766/imx615；camss.c 支持 sm8250-camss。
+  已写协作简报 §22。
