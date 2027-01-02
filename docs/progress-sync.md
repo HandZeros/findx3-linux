@@ -383,3 +383,28 @@
   LUN0 8200 misc 写 `boot-recovery`），批处理 `bff/bin/_wb_writexml_v79_{misc,rec}.bat`。
 - 状态：设备当前在安卓原厂恢复模式充电（上次 27%）；待电量 ≥50–60% 后进 9008 刷 v79，
   diag6 init 每 3 秒把 power_supply uevent + MP2650 寄存器 + dmesg 写入 misc(sector 8328) 黑匣子。
+
+## 00:35 对接隔壁：充电打通后的合并 v80（CI #34 + sink 修复 + MP2650 + bq27541）
+- 隔壁 00:27 结论（`collab-from-findx3-linux.md` 新增 §28、`bringup-log.md` §83–85）：
+  - v51–v71 的 connector `power-role="source"` 锁死了 TCPM，永不 sink → 改
+    `power-role="dual"` + `try-power-role="sink"` + `sink-pdos=<0x26019032>`（5V/500mA）+
+    `op-sink-microwatt=<2500000>` 后，**v73-sink（base v71）上板充电成功**：
+    typec port0=[sink]、pm8150b-charger online=1/Charging、vbus=4.45V、current=+37.9mA、
+    MP2650 VBATT 3650→3875mV 真上升，SSH 192.168.2.174。
+  - 架构修正：5V 标准充电走 SMB5（VBUS→USBIN→SMB5→电池），不依赖 MP2650；电池为 **1S**
+    （此前“2S/6V”是把 MP2650 ADC 高 4 位通道标签误当高字节）；GPIO82/119 属 VOOC 通路开关，
+    与 5V 输入无关。§73–75 "输入路径开关" 疑问作废。
+  - 隔壁请求的 `CONFIG_BATTERY_BQ27XXX=y/_I2C=y` **CI #34（`35294d8`）已含**，无需另排 CI。
+- 我方之前 v79 的 DTB 基于 v78（connector 仍是 source）→ 重建 **v80**：
+  - `v44-build/v80-s1-sink.dtb`（152,040 B，sha256 `9d591c00…de1be4`，1283 节点/195 符号）=
+    v79-mp2650.dtb + 隔壁同款 sink 三元组；同时保留 `charger@5c(mps,mp2650)@i2c5` 与
+    `battery@55(ti,bq27541)@i2c16`。
+  - `v35-display/findx3-v80-s1-sink.img`（76,857,344 B = 18,764 扇区，
+    sha256 `96301c2796c0fe3538f6fe31361dcb46b9337f1fbb6e985672fd195c8f859124`）=
+    CI #34 `Image`(65,554,944 B) + v80 DTB + `initramfs-diag6.cpio.gz`。
+  - bq27xxx/mp2650 均为 =y 内建（modules.tar.gz 无对应 .ko，不能 insmod 验证），
+    必须换 Image 启动后看 `/sys/class/power_supply/{mp2650-input,bq27xxx-battery,…}`。
+  - 刷写包 `k73/flash_v80/` 与 `bff/bin/_wb_writexml_v80_{misc,rec}.bat` 已就绪（LUN4 120218/18764；
+    LUN0 8200 写 boot-recovery）。
+- 待办：等设备在安全电量窗口刷 v80 → 黑匣子日志读 power_supply（mp2650-input + bq27541）+
+  确认 SMB5 在 CI #34 内核上仍正常充电（sink 修复已并入）→ S2 电量计接管 UPS。
