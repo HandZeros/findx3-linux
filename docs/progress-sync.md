@@ -265,3 +265,12 @@
   function），原厂 `dtbo.img` `/fragment@75:target:0` 明确指向顶层 TLMM
   `pinctrl@f100000`。已新增 `tools/patch_wsa_tlmm_dtb.py` 生成 v62 修正候选
   DTB/镜像（offline-only，未刷机），并同步隔壁协作简报 §16。
+
+## 16:15 v62 收敛与 CI #31（7dff482）离线核对
+- 隔壁 15:45 产出 `v62.dtb`（`2b407260…`，TLMM pinctrl 修正），与我院 §16 候选
+  `v62-tlmm-candidate.dtb`（`38616190…`）语义等价，仅节点名/挂载点不同；
+  15:46 装配 `findx3-v62-audio.img` 并上板（16:02 `wait_fx3.py` 等待设备，尚无日志结论）。
+- 隔壁 15:50 推送 `7dff482`（`inject-wsa-sdw.sh`：`wsa881x.c` `clk_stop_mode1=false`），
+  CI #31 构建中（模块阶段，预计 ~16:25-16:30 完成，参考 #28 模块阶段 38 分钟）。
+- 离线核对 `qcom.c:672-673/1722-1785`：该补丁使 swr0 resume 走 `sdw_bus_exit_clk_stop()`
+  而非 `SWRM_COMP_SW_RESET` 重枚举，与 v62 的 SD_N 常高互补；已写协作简报 §17。
