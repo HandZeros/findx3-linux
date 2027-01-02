@@ -123,7 +123,12 @@ jobs:
           grep -q '^CONFIG_VIDEO_QCOM_VENUS=y$' "$KD/.config" || { echo "::error::Venus 转码驱动未内建"; exit 1; }
           test -f "$KD/drivers/media/platform/qcom/venus/core.o" || { echo "::error::venus core.o 未内建"; exit 1; }
           grep -q 'dpu_enc->idle_pc_supported = false;' "$KD/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c" || { echo "::error::显示 idle_pc 补丁未生效"; exit 1; }
-          echo "panel + display(idle_pc off) + evdev + touch (v43) + wifi pwrseq + bluetooth + venus built into Image OK"
+          for c in CONFIG_CHARGER_QCOM_SMB5=y CONFIG_BATTERY_QCOM_FG=y; do
+            grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效（充电/电量计缺失）；"; exit 1; }
+          done
+          test -f "$KD/drivers/power/supply/qcom_pm8150b_charger.o" || { echo "::error::SMB5 充电驱动未编译"; exit 1; }
+          strings "$KD/vmlinux" | grep -q "qcom,pm8150b-charger" || { echo "::error::SMB5 充电驱动未链入 vmlinux"; exit 1; }
+          echo "panel + display(idle_pc off) + evdev + touch (v43) + wifi pwrseq + bluetooth + venus + charger(SMB5) built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         if: env.SKIP_MODULES != '1'
