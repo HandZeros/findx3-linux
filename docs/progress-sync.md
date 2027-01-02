@@ -301,3 +301,12 @@
 - 已写协作简报 §20：建议长期移植上游 qcom SoundWire lost-context 补丁替代
   autosuspend=-1、排查 37s 冷启动预热、TODO 标完成并继续 P2；
   另记录 pin 的 `q6routing.c` 单 `session->port_id` 限制。
+
+## 18:05 v70 复核与 NFC/IMU 分析
+- 隔壁已推进 NFC（v67~v70：i2c1+nq@28，SN100T 无 ACK，封存）与 IMU/SSC 调研（成本高暂缓），
+  并完成 `/etc/asound.conf` 默认 ALSA 输出；当前镜像 `findx3-v70-nfc.img`（`4ee23e51…`）。
+- 离线复核 v70：`v70.dtb` `10652420…` 195 符号/1279 节点/187 fixup；`nq@28` 绑定与
+  pinctrl 引脚（111/83+110/7）与原厂一致，无引脚抢占；pcie1 禁用与原厂 disabled 一致
+  （Wi-Fi pcie0、modem pcie2 不受影响）。
+- 提出 NFC 无 ACK 的供电推断（主线 regulator late cleanup 关闭 ABL 打开的 LDO）及
+  验证路径（regulator_summary → 候选 LDO regulator-always-on）；已写协作简报 §21。
