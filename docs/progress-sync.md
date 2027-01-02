@@ -281,3 +281,12 @@
 - 隔壁装配 `findx3-v63-audio.img`（`b7a6419d…1fd0`，base v62 + Image-wsa + v62.dtb），
   离线校验段哈希/os_version@44=0x10/嵌入 DTB 均一致；v62.dtb 的 `/audio-codec` pinctrl-0
   与 TLMM `spkr-sd-n-active-state`（gpio127/129 output-high）配置正确。已写协作简报 §18。
+
+## 16:55 隔壁 v64/v65 进展与我方离线审阅
+- v62 上板确认 SD_N 常高（gpio127/129 out high 16mA）；v63（clk_stop_mode1=false）
+  耳机播放 `PLAYBACK_OK` 且模块 BTF 正常；v64 改 WSA_CORE_MCLK/NPL_MCLK 仍 -110；
+  v65（CI #32 `bfe37a2`）把 `qcom.c`/`wsa881x.c` autosuspend delay 改 -1，
+  构建中（预计 ~16:55 完成）。
+- 离线审阅 v65 脚本锚点唯一、`runtime.c:1767-1798` 语义确认 delay<0 + use_autosuspend
+  会 `atomic_inc(usage_count)` 阻止 suspend；另检索到 2026-12-14 上游 Shawn Guo
+  补丁（soundwire: qcom lost-context 重建），报错与 Find X3 逐字一致，已写协作简报 §19。
