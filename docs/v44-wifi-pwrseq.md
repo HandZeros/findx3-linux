@@ -246,3 +246,16 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
   `hevc_v4l2m2m_encoder`，fnOS 媒体服务可直接用 Venus 硬件转码。
   `arm-smmu 15000000.iommu: Unhandled context fault ... cb=8` 每次 probe/bind 出现 1 次，
   不影响编码，属初始化阶段 benign 提示。
+
+### 启动链顺带修复（同轮，2027-01-02 12:00–12:08）
+
+- **`/` 属主修复**：fnOS rootfs 继承的 `/` 属主为 `1001:Users`，导致 `systemd-tmpfiles`
+  报 `Detected unsafe path transition / (owned by 1001) → /var /run (owned by root)` 并跳过
+  创建 `/run/nut`、`/var/log/unbound-dnsconfd` 等目录，`unbound-dnsconfd.service` 反复
+  `status=73/CANTCREAT`。执行 `sudo chown root:root /` + `systemd-tmpfiles --create` 修复。
+- **禁用 K40 遗留 UPS 驱动**：`nut-driver@k40ups.service` 找不到 `/run/nut/k40ups.dev`
+  持续 auto-restart，把 `multi-user.target`（连带 `mediasrv`、Web :5666、桌面、Wi-Fi）
+  全堵在 `start waiting`。`systemctl stop/disable nut-driver@k40ups.service` 后启动链放行。
+- 重启后全功能复核：`QCA6390 [17cb:1101]` + `wlp1s0` 自动连 `H&W`（192.168.2.174）、
+  `hci0` `02:03:7F:12:A3:A3 Powered: yes`、`/dev/video0/1` 自动就绪、
+  `ffmpeg -pix_fmt nv12 -c:v h264_v4l2m2m` 编码成功、Web :5666 = 200。
