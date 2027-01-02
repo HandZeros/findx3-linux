@@ -221,3 +221,28 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
   或适配 `qcom_mdt_load` 的固件格式；`/lib/firmware/postmarketos/venus.mbn` 已软链至
   `../qcom/vpu/vpu20_p4.mbn` 备用。`sync_state() pending due to aa00000.video-codec`
   会阻止 suspend，桌面常亮场景无影响。
+
+## v50 Venus 固件闭环（实机打通，2027-01-02 11:48–12:00）
+
+- **固件来源**：F.21 线刷包 `modem.img`（FAT16 `image/`）提取的 Find X3 原厂分段 MDT
+  固件 13 文件（`venus.mbn` + `venus.b00..b10,b19`），就绪于
+  `C:/FindX3_Backup/firmware/device_firmware/venus-staging/`（commit `fbc2db1`）。
+  `mdt_loader.c:84` 把 `fw_name` 末 3 字符替换为 `b%02d`，故按 DTS
+  `firmware-name = "postmarketos/venus.mbn"` 整组放入 `/lib/firmware/postmarketos/`。
+  通过 `C:/FindX3_Backup/k73/deploy_venus.py`（paramiko SFTP + 逐文件 SHA256 校验）上板。
+- **旧模块冲突**：与蓝牙同理，rootfs 残留 `drivers/media/platform/qcom/venus/*.ko.zst`、
+  `videobuf2/*.ko.zst`、`v4l2-mem2mem.ko.zst`、`cec.ko.zst`，造成
+  `videobuf2_common: exports duplicate symbol __SCK__tp_func_vb2_buf_done` 与
+  `cec: exports duplicate symbol cec_allocate_adapter`；全部移至 `/root/media-modules-bak/`、
+  `depmod -a`，并删除 `/etc/modules-load.d/k40-venus.conf`（K40 遗留模块加载项）。
+- **开机时序**：`qcom-venus` 在 0.65s probe，早于 rootfs 挂载，仍报一次 `-2/-22`；
+  新增 `/usr/local/bin/findx3-venus-rebind.sh` + `findx3-venus-rebind.service`
+  （`After=local-fs.target` / `WantedBy=local-fs.target`，检查 `/sys/bus/platform/devices/aa00000.video-codec`
+  而非 driver 目录链接），开机 rebind 一次即加载分段固件。
+- **实测**：重启后服务 `active`，`/dev/video0 = qcom-venus-encoder`、
+  `/dev/video1 = qcom-venus-decoder` 自动出现；`ffmpeg -pix_fmt nv12 -c:v h264_v4l2m2m`
+  26 帧 19.7× 实时、`hevc_v4l2m2m` 26 帧均成功（硬件对齐 384×256）。
+  `mediasrv` 自带 `libavcodec.so.62` 含 `h264_v4l2m2m_encoder` /
+  `hevc_v4l2m2m_encoder`，fnOS 媒体服务可直接用 Venus 硬件转码。
+  `arm-smmu 15000000.iommu: Unhandled context fault ... cb=8` 每次 probe/bind 出现 1 次，
+  不影响编码，属初始化阶段 benign 提示。
