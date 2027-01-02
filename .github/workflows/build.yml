@@ -55,7 +55,7 @@ jobs:
       - name: Inject Find X3 display idle_pc fix (v50)
         run: bash scripts/inject-display.sh "${{ env.KERNEL_DIR }}"
 
-      - name: Inject Find X3 WSA SoundWire resume fix (v63)
+      - name: Inject Find X3 WSA SoundWire autosuspend fix (v65)
         run: bash scripts/inject-wsa-sdw.sh "${{ env.KERNEL_DIR }}"
 
       - name: Configure
