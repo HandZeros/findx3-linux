@@ -367,3 +367,19 @@
 - 下一步：CI #34 出包后装配 v79（Image+dtb，沿用现有 recovery_dtbo/initramfs 方案），
   在电池≥50% 且用户同意时上板验证：`/sys/class/power_supply/` 出现 mp2650-input 与
   bq27541；再据 VIN/ACOK 实测定位输入路径开关（S3）。
+
+## 23:50 CI #34 成功，v79（MP2650 + bq27541）已装配待上板
+- CI #34（`53316009327`，run 53316009327）`completed success`；产物已落到
+  `C:/FindX3_Backup/k73/s1-build/`：`Image`(65,554,944 B, sha256 `50077fc3…`)、
+  `sm8250-oppo-findx3.dtb`(172,054 B)、`initramfs.cpio.gz`、`modules.tar.gz`(188 MB)、
+  `boot-fnos-test.img`(66,748,416 B)。
+- 用 CI #34 的 `Image` + `v44-build/v79-mp2650.dtb` + `charger-build/initramfs-diag6.cpio.gz`
+  装配出 `v35-display/findx3-v79-mp2650.img`：76,857,344 B = 18,764 扇区，
+  sha256 `cd2dc269cb744f02bf0a94e6823ff7e9a0d15fb4cb1ce0b161bab06561ef3a38`。
+  已核验 DTB 内含 `/soc@0/geniqup@9c0000/i2c@994000/charger@5c [mps,mp2650]`、
+  `/soc@0/geniqup@8c0000/i2c@888000/battery@55 [ti,bq27541]`；i2c5/i2c16 默认 pinctrl
+  在 sm8250.dtsi 内已存在（qup_i2c5_default / qup_i2c16_default）。
+- 刷写准备：`k73/flash_v79/{recovery.img,misc.img,rawprogram_*.xml}`（LUN4 120218 / 18764 扇区，
+  LUN0 8200 misc 写 `boot-recovery`），批处理 `bff/bin/_wb_writexml_v79_{misc,rec}.bat`。
+- 状态：设备当前在安卓原厂恢复模式充电（上次 27%）；待电量 ≥50–60% 后进 9008 刷 v79，
+  diag6 init 每 3 秒把 power_supply uevent + MP2650 寄存器 + dmesg 写入 misc(sector 8328) 黑匣子。
