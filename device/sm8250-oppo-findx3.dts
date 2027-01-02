@@ -1049,3 +1049,30 @@
 	firmware-name = "postmarketos/venus.mbn";
 	status = "okay";
 };
+
+/*
+ * Charging / gauging (S1, 2027-01-02)
+ *   - MP2650 buck-boost charger on I2C5 0x5c (buck/boost 2S, 65W design).
+ *     Driver mps,mp2650 exposes "mp2650-input" power_supply (ACOK/VIN/IIN);
+ *     OTG VBUS regulator is intentionally NOT wired yet: qcom,mps_otg_en is
+ *     PM8150 GPIO3 and Linux currently gets SPMI EPERM for that APID.
+ *   - bq27541 fuel gauge on I2C16 0x55 (same bus as VOOC mcu rt5125@0e).
+ *     mainline bq27xxx handles "ti,bq27541".
+ */
+&i2c5 {
+	status = "okay";
+
+	charger@5c {
+		compatible = "mps,mp2650";
+		reg = <0x5c>;
+	};
+};
+
+&i2c16 {
+	status = "okay";
+
+	battery@55 {
+		compatible = "ti,bq27541";
+		reg = <0x55>;
+	};
+};

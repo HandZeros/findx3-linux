@@ -58,6 +58,9 @@ jobs:
       - name: Inject Find X3 WSA SoundWire autosuspend fix (v65)
         run: bash scripts/inject-wsa-sdw.sh "${{ env.KERNEL_DIR }}"
 
+      - name: Inject Find X3 MP2650 charger input driver (S1)
+        run: bash scripts/inject-charger.sh "${{ env.KERNEL_DIR }}"
+
       - name: Configure
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- findx3_defconfig
 
@@ -83,7 +86,9 @@ jobs:
           grep -q 'syna,s3908' out/findx3.dts.decompiled || { echo "::error::s3908 触控节点缺失"; exit 1; }
           grep -q 'qcom,qca6390-pmu' out/findx3.dts.decompiled || { echo "::error::qca6390-pmu 节点缺失"; exit 1; }
           grep -q 'pci17cb,1101' out/findx3.dts.decompiled || { echo "::error::QCA6390 wifi@0 pwrseq consumer 缺失"; exit 1; }
-          echo "panel + touch + wifi pwrseq nodes OK"
+          grep -q '"mps,mp2650"' out/findx3.dts.decompiled || { echo "::error::MP2650 charger 节点缺失"; exit 1; }
+          grep -q '"ti,bq27541"' out/findx3.dts.decompiled || { echo "::error::bq27541 电量计节点缺失"; exit 1; }
+          echo "panel + touch + wifi pwrseq + charger(mp2650) + gauge(bq27541) nodes OK"
 
       - name: Build Image
         run: make -C "${{ env.KERNEL_DIR }}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
@@ -128,7 +133,18 @@ jobs:
           done
           test -f "$KD/drivers/power/supply/qcom_pm8150b_charger.o" || { echo "::error::SMB5 充电驱动未编译"; exit 1; }
           strings "$KD/vmlinux" | grep -q "qcom,pm8150b-charger" || { echo "::error::SMB5 充电驱动未链入 vmlinux"; exit 1; }
-          echo "panel + display(idle_pc off) + evdev + touch (v43) + wifi pwrseq + bluetooth + venus + charger(SMB5) built into Image OK"
+          for c in CONFIG_CHARGER_MP2650=y CONFIG_BATTERY_BQ27XXX=y CONFIG_BATTERY_BQ27XXX_I2C=y; do
+            grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效（MP2650/电量计缺失）"; exit 1; }
+          done
+          test -f "$KD/drivers/power/supply/mp2650_charger.o" || { echo "::error::MP2650 驱动未编译"; exit 1; }
+          test -f "$KD/drivers/power/supply/bq27xxx_battery_i2c.o" || { echo "::error::bq27xxx I2C 电量计未编译"; exit 1; }
+          strings "$KD/vmlinux" | grep -q "mps,mp2650" || { echo "::error::MP2650 驱动未链入 vmlinux"; exit 1; }
+          strings "$KD/vmlinux" | grep -q "mp2650-input" || { echo "::error::mp2650-input power_supply 未链入 vmlinux"; exit 1; }
+          strings "$KD/vmlinux" | grep -q "ti,bq27541" || { echo "::error::bq27xxx 电量计未链入 vmlinux"; exit 1; }
+          for c in CONFIG_BLK_DEV_MD=y CONFIG_MD_RAID1=y; do
+            grep -q "^$c$" "$KD/.config" || { echo "::error::$c 未生效（fnOS 存储池 RAID 缺口）"; exit 1; }
+          done
+          echo "panel + display(idle_pc off) + evdev + touch (v43) + wifi pwrseq + bluetooth + venus + charger(SMB5+MP2650) + gauge(bq27xxx) + md(raid1) built into Image OK"
 
       - name: Build and pack modules (rootfs 阶段需要 /lib/modules)
         if: env.SKIP_MODULES != '1'
