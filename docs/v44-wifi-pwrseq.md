@@ -259,3 +259,20 @@ CI 产物装配为 `findx3-v44-wifi.img`（**同时替换 kernel 与新 DTB**，
 - 重启后全功能复核：`QCA6390 [17cb:1101]` + `wlp1s0` 自动连 `H&W`（192.168.2.174）、
   `hci0` `02:03:7F:12:A3:A3 Powered: yes`、`/dev/video0/1` 自动就绪、
   `ffmpeg -pix_fmt nv12 -c:v h264_v4l2m2m` 编码成功、Web :5666 = 200。
+
+## QNN / FastRPC / DSP 三核打通（2027-01-02 12:08–12:14）
+
+- **固件来源**：同一批 F.21 `modem.img` 提取资产 `C:/FindX3_Backup/firmware/device_firmware/jsn/`
+  中有 54 个原生分段 MDT 文件：`{adsp,cdsp,slpi}.mdt` + `.bNN`。
+  按 `mdt_loader.c:84` 规则把 `*.mdt` 命名为 `*.mbn` 与 `*.bNN` 一起放入
+  `/lib/firmware/postmarketos/`（替换原先指向 linux-firmware 通用 ELF 的软链，
+  该 ELF 在 `qcom_q6v5_pas` 报 `-22`）。部署脚本 `C:/FindX3_Backup/k73/deploy_dsp.py`，
+  54 文件逐项 SHA256 校验通过。
+- **开机时序**：0.67s 首次 probe 早于 rootfs 挂载报 `-2`；新增
+  `/usr/local/bin/findx3-dsp-start.sh` + `findx3-dsp-start.service`
+  （`After=local-fs.target` / `WantedBy=local-fs.target`），依次拉起
+  `remoteproc0=slpi`、`remoteproc1=cdsp`、`remoteproc2=adsp`。
+- **实测**：重启后三核全部 `running`，`/dev/fastrpc-{adsp,cdsp,sdsp}` 出现，
+  `qcom,apr` 注册 `aprsvc:service:4:3/4/7/8`，`k40-cdsp.service` 与
+  `k40-qnn-face.service` active，`k40-qnn-classify.service` activating。
+  Wi-Fi / BT / Venus / 显示 / 触控全部保持正常。
