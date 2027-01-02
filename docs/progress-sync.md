@@ -274,3 +274,10 @@
   CI #31 构建中（模块阶段，预计 ~16:25-16:30 完成，参考 #28 模块阶段 38 分钟）。
 - 离线核对 `qcom.c:672-673/1722-1785`：该补丁使 swr0 resume 走 `sdw_bus_exit_clk_stop()`
   而非 `SWRM_COMP_SW_RESET` 重枚举，与 v62 的 SD_N 常高互补；已写协作简报 §17。
+
+## 16:20 CI #31 全绿与 v63 校验
+- CI #31（`7dff482`，`wsa881x.c clk_stop_mode1=false`）16:15 全绿，时长 24.7 分钟，
+  产出 `Image-wsa`（`05b2a327…`）与 `modules.tar.gz`（189 MB）。
+- 隔壁装配 `findx3-v63-audio.img`（`b7a6419d…1fd0`，base v62 + Image-wsa + v62.dtb），
+  离线校验段哈希/os_version@44=0x10/嵌入 DTB 均一致；v62.dtb 的 `/audio-codec` pinctrl-0
+  与 TLMM `spkr-sd-n-active-state`（gpio127/129 output-high）配置正确。已写协作简报 §18。
