@@ -255,3 +255,13 @@
   `audio-routing` 无 `SpkrLeft/SpkrRight` 路径 → 播放只到 WCD9380 耳机，扬声器无声；
   `CONFIG_SND_SOC_WSA881X=y` 已内建，仅需 DTB 补丁。建议与 F.21 4 颗 WSA881x
   （`0x20170211/12`、`0x21170213/14`）核对后补节点。详见隔壁协作简报 §15。
+
+## 15:50 v59–v61 音频复核与 v62 TLMM 修正候选
+- CI #29（`9011175` q6asm/q6afe 调试注入）全绿、#30（`9cd0243` 回退调试）构建中；
+  隔壁离线产出 v59/v60/v61 音频 DTB 与镜像，已按 §15 建议补齐 WSA 扬声器节点、
+  `wsa-dai-link` 与 Spkr 路由；三者均 195 符号、187/187 fixup 覆盖。
+- **发现 v61 缺陷**：`spkr-en-pins`（gpio127/129，function "gpio"）误挂在
+  `/soc@0/pinctrl@33c0000/wsa-swr-active-state`（LPASS LPI 仅 gpio0..13、无 "gpio"
+  function），原厂 `dtbo.img` `/fragment@75:target:0` 明确指向顶层 TLMM
+  `pinctrl@f100000`。已新增 `tools/patch_wsa_tlmm_dtb.py` 生成 v62 修正候选
+  DTB/镜像（offline-only，未刷机），并同步隔壁协作简报 §16。
