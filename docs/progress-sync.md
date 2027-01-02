@@ -325,3 +325,14 @@
 - 已写协作简报 §23 与 `C:/FindX3_Backup/k73/URGENT_READ_ME_STOP.md`：
   冻结 /dev/sda 写操作与 trim DB，保留 GPT 备份，给出断电重启 → USB/9008 判别 →
   只读取证（journalctl -b -1 等）顺序；并起 wait_phone.py 监控设备上线。
+
+## 20:07 重启循环根因：缺充电驱动，已提交 SMB5 修复并触发 CI #33
+- v70.dtb 的 `charger@1000` 与 `fuel-gauge@4000` 均 disabled；defconfig 无
+  `CONFIG_CHARGER_QCOM_SMB5` → 运行期无充电管理，电池耗尽后插充电器也充不进，
+  每次启动 8.5–13s 掉电复位（boot40–44），与 kern.log 一致。
+- 提交 `5d8c0ea`：defconfig `CONFIG_CHARGER_QCOM_SMB5=y`；新增
+  `tools/patch_charger_dtb.py`（/battery phandle 65765 + 补充电参数；
+  charger@1000 okay + monitored-battery=<&battery>）；CI 加断言。CI #33 构建中。
+- 离线候选 `v44-build/v71-charger.dtb`（`6da0b818…`，151,544 B，195 符号/1279 节点/
+  187 fixup 全过）；待 #33 Image 出包后装配 v71 镜像并经 9008 写入。
+- 已写入隔壁协作简报 §25。
