@@ -246,3 +246,12 @@
   但 sensor 型号未在 boot.img/dtbo.img 明文中，需 vendor 或实机探测；
   音频 WCD9380+WSA881x、基带 SDX55M、FSA4480 均与 K40 同平台。
 - 建议 P2 顺序：音频/基带 → NFC → 摄像头 → IMU（依赖 SLPI）。
+
+## 15:15 v57/v58 音频离线复核与 WSA 扬声器缺口
+- CI #28（`53258212694`，`904ec7d`）全绿，`SKIP_MODULES=0` 同次构建 Image + modules.tar.gz，
+  解决 v56 BTF 不匹配；`findx3-v58-audio.img`（`798c5c17…`）往返校验通过，`v58.dtb`
+  187/187 fixup 覆盖、195 符号、1263 节点。
+- 发现 `v58.dtb` 缺少 `swr0`（`soundwire@3250000`）下的扬声器子节点与 `/sound/wsa-dai-link`，
+  `audio-routing` 无 `SpkrLeft/SpkrRight` 路径 → 播放只到 WCD9380 耳机，扬声器无声；
+  `CONFIG_SND_SOC_WSA881X=y` 已内建，仅需 DTB 补丁。建议与 F.21 4 颗 WSA881x
+  （`0x20170211/12`、`0x21170213/14`）核对后补节点。详见隔壁协作简报 §15。
