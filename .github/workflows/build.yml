@@ -12,7 +12,7 @@ env:
   KERNEL_PIN: 5d069c442e8724d8987a2207741a25f22f7c60df
   KERNEL_DIR: /home/runner/kernel-linux
   # v39+ 只换 Image + DTB，modules.tar.gz 沿用 v38；设为 0 可恢复模块打包
-  SKIP_MODULES: '1'
+  SKIP_MODULES: '0'
 
 jobs:
   build:
