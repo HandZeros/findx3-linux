@@ -318,3 +318,10 @@
   IMX766×2 + S5K3M5 + GC5035 + IMX615。
 - 主线 pin 已有 s5k3m5.c / gc5035.c，缺 imx766/imx615；camss.c 支持 sm8250-camss。
   已写协作简报 §22。
+
+## 19:10 紧急：隔壁设备失联，发布冻结与恢复顺序
+- 18:13 find_storage_api.py / 18:16 findx3-sda-gpt.bak 后隔壁无新文档；Find X3 在
+  .178/.226 离线、USB 无 adb/9008；/24 仅 .1/.122/.136 开 22（非手机）。
+- 已写协作简报 §23 与 `C:/FindX3_Backup/k73/URGENT_READ_ME_STOP.md`：
+  冻结 /dev/sda 写操作与 trim DB，保留 GPT 备份，给出断电重启 → USB/9008 判别 →
+  只读取证（journalctl -b -1 等）顺序；并起 wait_phone.py 监控设备上线。
