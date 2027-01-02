@@ -408,3 +408,25 @@
     LUN0 8200 写 boot-recovery）。
 - 待办：等设备在安全电量窗口刷 v80 → 黑匣子日志读 power_supply（mp2650-input + bq27541）+
   确认 SMB5 在 CI #34 内核上仍正常充电（sink 修复已并入）→ S2 电量计接管 UPS。
+
+## 00:50 对接隔壁第二轮：v80-fnos 实机全绿，bq27541 NACK → v81 启用 qcom_fg(SOC)
+- 隔壁用 v80-fnos（base v73-sink fnOS + CI #34 Image + v80-s1-sink.dtb，88,322,048 B
+  `9aafb560…`）实机验证：`mp2650-input` online=1 Charging（VIN 4.55V/1.2A，pass-through 供 VSYS），
+  `pm8150b-charger` online=1 Charging（+37.6mA 涓补），`tcpm-source-psy` 5V/500mA，NCM gadget 正常；
+  **bq27541@55 在 i2c-16 NACK**（总线仅 da9313@0x68 在线，driver 注册但读数全 ENXIO）→ SOC 无来源。
+- 隔壁建议 SOC 改走 PM8150B 内置 FG（qcom_fg → qcom-battery），`CONFIG_BATTERY_QCOM_FG=y`
+  在 defconfig 且 CI #34 Image 已内建（strings 核到 `qcom,pm8150b-fg`、`qcom-battery`）。
+- 已出 **v81 DTB**（`tools/patch_fg_dtb.py` → `v44-build/v81-fg.dtb`，152,104 B，
+  sha256 `7735ba93…578814ff`，1283 节点/195 符号），在 v80-s1-sink.dtb 上做：
+  - `fuel-gauge@4000` status=okay + `monitored-battery=<&battery>`（phandle 0x100e5；
+    qcom_fg probe 必走 `power_supply_get_battery_info`，无此引用直接失败）；
+  - `/battery` 补 `voltage-min-design-microvolt=<3000000>`（1S；qcom_fg 暴露该属性）；
+  - `i2c@888000/battery@55`(bq27541) status=disabled，避免 16-0055 NACK 噪声；i2c16 总线保留 okay。
+- 已装配 **v81-fg-fnos**（与 v80-fnos 同底：v73-sink fnOS initramfs/rootfs + CI #34 Image + v81 DTB）：
+  `v35-display/findx3-v81-fg-fnos.img`，88,322,048 B = 21,563 扇区，
+  sha256 `67403f6a7912e6adf0b92b4cbd5ae56770339c259e461d570856305829fa5850`。
+  刷写包 `k73/flash_v81/` + `bff/bin/_wb_writexml_fx3_v81fg.bat`(recovery) 与
+  `_wb_writexml_v81_misc.bat`(misc 8200 boot-recovery)。
+- 上板验证点：`/sys/class/power_supply/` 是否出现 `qcom-battery`（capacity/voltage_now/current_now/temp），
+  dmesg 有无 `qcom_fg` 报错（probe 需 spmi regmap + reg 0x4000 + soc-delta irq + battery info）；
+  若 qcom_fg 因 SRAM/IMA 初始化报错，再回退 bq27541 或查原厂上电时序（i2c16 引脚/pinctrl）。
