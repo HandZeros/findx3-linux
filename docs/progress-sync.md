@@ -336,3 +336,34 @@
 - 离线候选 `v44-build/v71-charger.dtb`（`6da0b818…`，151,544 B，195 符号/1279 节点/
   187 fixup 全过）；待 #33 Image 出包后装配 v71 镜像并经 9008 写入。
 - 已写入隔壁协作简报 §25。
+
+## 23:15 充电抢救结论与 S1：MP2650 驱动 + bq27541 + md RAID 进 CI #34
+- v72–v78 现场结论（9008 黑匣子日志 + OPPO 官方 oplus_mp2650 源码对照）：
+  - SMB5 报告 ONLINE=0/POWER_SUPPLY_STATUS_DISCHARGING（VBUS 未到 PM8150B）；
+  - MP2650 REG13 恒 0x00（ACOK=0），VIN ADC≈0.075V、VBATT 6.3V→6.0V、ICHG=0；
+    按 OPPO 官方初始化序列写隐藏寄存器、把 VIN_MIN 降到 3.2V 均无效；
+  - DTB 给 TLMM gpio82/gpio119（OPPO charging_switch1/ctr1，normal 模式=0）加
+    gpio-hog output-low 亦无效（v78 日志确认 VIN 仍≈0）→ 输入路径开关仍未定位，
+    属 S3 问题；先回安卓恢复模式充电（用户确认 2%→27%，充电正常）。
+- 回滚：9008 清零 misc（8200）+ 回写 stock recovery（LUN4 120218，32768 扇区，
+  三处回读一致）+ reset；boot 分区未动（与 boot_after_root.img 一致）。清数据失败根因：
+  fnOS 安装把 LUN0 第 10 项 `userdata` 改成了 `fnos_root`+`fnos_vol`，安卓无 /data。
+  修复用 GPT 主/备镜像已备好（k73/gpt_restore_*.bin），用户暂不恢复安卓。
+- 隔壁 usb-power 调研定稿（`docs/usb-power-research.md`/`ups-plan.md`，参考缓存
+  `C:/FindX3_Backup/k73/usb-power-ref/`）：RMX1931（同 OPPO 2S MP2650 架构）主线已通，
+  解法=自写 `mp2650_charger.c`（power_supply 薄驱动）+ PM8150B TCPM sink 500mA +
+  connector vbus-supply 指向 MP2650 usb-otg-vbus；Find X3 电量计为 bq27541@I2C16。
+- **S1 提交 `35294d8`（CI #34 `53316009327` 构建中）**：
+  - `kernel/chargers/mp2650_charger.c`：取自 hmhmdcy/realme-x2-pro-linux 薄驱动
+    （mps,mp2650；mp2650-input: ONLINE/STATUS/VOLTAGE_NOW(VIN)/CURRENT_NOW(IIN)，
+    OTG VBUS regulator 仅在 DT 有 otg-gpios 时注册）；
+  - `scripts/inject-charger.sh`：拷源 + Kconfig/Makefile 钩子；
+  - DTS：`&i2c5 { charger@5c { compatible="mps,mp2650"; } }`（**故意不接 otg-gpios**：
+    PM8150 GPIO3 的 SPMI 写入当前 EPERM，避免 probe 失败拖垮整个驱动）；
+    `&i2c16 { battery@55 { compatible="ti,bq27541"; } }`（与 VOOC mcu rt5125@0e 同总线）；
+  - defconfig：`CONFIG_CHARGER_MP2650=y`、`CONFIG_BATTERY_BQ27XXX_I2C=y`、
+    `CONFIG_BLK_DEV_MD=y`、`CONFIG_MD_RAID1=y`、`CONFIG_MD_LLBITMAP=y`（§26 存储池缺口）；
+  - build.yml：新增注入步与 .config/目标文件/vmlinux 字符串/DTB 节点断言。
+- 下一步：CI #34 出包后装配 v79（Image+dtb，沿用现有 recovery_dtbo/initramfs 方案），
+  在电池≥50% 且用户同意时上板验证：`/sys/class/power_supply/` 出现 mp2650-input 与
+  bq27541；再据 VIN/ACOK 实测定位输入路径开关（S3）。
