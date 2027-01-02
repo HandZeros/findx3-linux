@@ -290,3 +290,14 @@
 - 离线审阅 v65 脚本锚点唯一、`runtime.c:1767-1798` 语义确认 delay<0 + use_autosuspend
   会 `atomic_inc(usage_count)` 阻止 suspend；另检索到 2026-12-14 上游 Shawn Guo
   补丁（soundwire: qcom lost-context 重建），报错与 Find X3 逐字一致，已写协作简报 §19。
+
+## 17:25 隔壁音频 bringup 完成（v65/v66）：三路全通
+- v65（CI #32 `bfe37a2`，`Image-wsa2` `88ac6532…`）禁 autosuspend 消除 WSA resume `-110`；
+  v66（`v66.dtb` `f9f9feea…`，`swr0` din-ports 2→3 + 端口数组 9 项）消除 `All ports busy`，
+  扬声器 `PLAYBACK_OK`（1s/3s 440Hz 0 错误），耳机/麦克风此前已通；当前默认 `MODE=speaker`。
+- 离线复核 `findx3-v66-audio.img` `4dcb8188…f384f`：88,113,152 B，`os_version@44=0x10`，
+  kernel/DTB 哈希与 manifest 一致；v66.dtb 187/187 fixup、195 符号、1274 节点；
+  端口数组长度与 `qcom.c:qcom_swrm_get_port_config()` 的 nports=9 循环匹配。
+- 已写协作简报 §20：建议长期移植上游 qcom SoundWire lost-context 补丁替代
+  autosuspend=-1、排查 37s 冷启动预热、TODO 标完成并继续 P2；
+  另记录 pin 的 `q6routing.c` 单 `session->port_id` 限制。
